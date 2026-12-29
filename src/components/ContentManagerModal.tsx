@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronDown,
   ChevronUp,
@@ -19,7 +19,9 @@ import {
 import { compressImageFileToDataUrl } from '../utils/imageUpload';
 import { resolveDocumentLinkUrl } from '../utils/driveLinks';
 import { normalizeChargeSection } from '../utils/pdaEngine';
+import { DEFAULT_PDA_CATALOG } from '../utils/pdaSheetSync';
 import { buildDefaultPierSheetFromBerth } from '../utils/pierSheetExporter';
+import { BerthMasterStandardTab } from './BerthMasterStandardTab';
 import {
   DIR_CATEGORY_LABELS,
   getDefaultGeneralInfo,
@@ -48,6 +50,7 @@ import type {
   OrgChartNode,
   OrgCustomField,
   OrgSubDepartment,
+  PdaCatalogConfig,
   PdaChargeSection,
   PdaFormatPreset,
   PdaFormulaType,
@@ -122,7 +125,8 @@ export type ManagerTab =
   | 'tariffs'
   | 'authorities'
   | 'directory'
-  | 'apps';
+  | 'apps'
+  | 'berth_standard';
 
 interface ContentManagerModalProps {
   open: boolean;
@@ -270,17 +274,37 @@ export function ContentManagerModal({
   const [expandedPierSheetBerthId, setExpandedPierSheetBerthId] = useState<string | null>(null);
   const [showCommercialEditor, setShowCommercialEditor] = useState(false);
 
-  const activePort = hubState.ports.find((p) => p.id === portId);
+  const activePort = hubState.ports.find((p) => p.id === portId) ?? hubState.ports[0];
   const portAreas = hubState.areas.filter((a) => a.portId === portId);
-  const portTerminals = hubState.terminals.filter((t) => t.portId === portId);
+  const portTerminals = useMemo(
+    () => hubState.terminals.filter((t) => t.portId === portId),
+    [hubState.terminals, portId]
+  );
+  const portTerminalOptions = useMemo(() => {
+    const opts: { id: string; name: string; label: string }[] = [];
+    for (const term of portTerminals) {
+      opts.push({ id: term.id, name: term.name, label: term.name });
+      for (const conc of term.concessionaires ?? []) {
+        opts.push({
+          id: conc.id,
+          name: conc.name,
+          label: `${conc.name} (${term.name})`,
+        });
+      }
+    }
+    return opts;
+  }, [portTerminals]);
   const portRestrictions = hubState.restrictions.filter((r) => r.portId === portId);
   const portTariffs = hubState.tariffs.filter((t) => t.portId === portId);
   const portLineup = (hubState.lineup ?? []).filter((v) => v.portId === portId);
   const activeWeather = hubState.weather.find((w) => w.portId === portId);
   const portHistory = (hubState.statusHistory ?? []).filter((h) => h.portId === portId);
-  const portDossiers = (hubState.productDossiers ?? []).filter((d) => d.portId === portId);
+  const portDossiers = useMemo(
+    () => (hubState.productDossiers ?? []).filter((d) => d.portId === portId),
+    [hubState.productDossiers, portId]
+  );
   const portDirectory = hubState.directory.filter(
-    (d) => d.portId === portId || d.category === 'CLS_HUB' || d.category === 'Dow_Jones'
+    (d) => d.portId === portId || d.portId === 'ALL'
   );
 
   // Selected terminal & product dossier for editing
@@ -291,20 +315,34 @@ export function ContentManagerModal({
     initialDossierId ?? portDossiers[0]?.id ?? ''
   );
 
+  const prevOpenRef = useRef(false);
   useEffect(() => {
-    if (open) {
-      setTab(initialTab);
-      if (initialTerminalId && portTerminals.some((t) => t.id === initialTerminalId)) {
-        setSelectedEditTermId(initialTerminalId);
-      }
-      if (initialBerthId) {
-        setExpandedPierSheetBerthId(initialBerthId);
-      }
-      if (initialDossierId && portDossiers.some((d) => d.id === initialDossierId)) {
-        setSelectedDossierId(initialDossierId);
-      }
+    const justOpened = open && !prevOpenRef.current;
+    prevOpenRef.current = open;
+    if (!open || !justOpened) return;
+
+    setTab(initialTab);
+    if (initialTerminalId && portTerminals.some((t) => t.id === initialTerminalId)) {
+      setSelectedEditTermId(initialTerminalId);
+    }
+    if (initialBerthId) {
+      setExpandedPierSheetBerthId(initialBerthId);
+    }
+    if (initialDossierId && portDossiers.some((d) => d.id === initialDossierId)) {
+      setSelectedDossierId(initialDossierId);
     }
   }, [open, initialTab, initialTerminalId, initialBerthId, initialDossierId, portTerminals, portDossiers]);
+
+  useEffect(() => {
+    if (!open) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [open, onClose]);
 
   useEffect(() => {
     if (!portTerminals.some((t) => t.id === selectedEditTermId)) {
@@ -362,6 +400,7 @@ export function ContentManagerModal({
   const [newTariffFormula, setNewTariffFormula] = useState<PdaFormulaType>('flat_with_vat');
   const [newTariffCustomFormula, setNewTariffCustomFormula] = useState('grt * rate * 1.16');
   const [newTariffVatPct, setNewTariffVatPct] = useState(16);
+  const [newTariffTerminalId, setNewTariffTerminalId] = useState<string>('ALL');
 
   // New PDA Format Preset form
   const [newFormatName, setNewFormatName] = useState('');
@@ -1272,10 +1311,16 @@ export function ContentManagerModal({
   const handleAddTariff = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newTariffConcept.trim()) return;
+    const matchedTerm =
+      newTariffTerminalId === 'ALL'
+        ? undefined
+        : portTerminalOptions.find((o) => o.id === newTariffTerminalId);
     const item: TariffItem = {
       id: `tar-${portId}-${Date.now()}`,
       portId,
       areaId: 'ALL',
+      terminalId: matchedTerm ? matchedTerm.id : 'ALL',
+      terminalName: matchedTerm ? matchedTerm.name : undefined,
       code: newTariffCode.trim() || `${activePort.shortCode}-NEW`,
       concept: newTariffConcept.trim(),
       conceptEn: newTariffConcept.trim(),
@@ -1350,6 +1395,20 @@ export function ContentManagerModal({
       },
     }));
     notifySaved(lang === 'es' ? 'Datos de oficina y banco guardados.' : 'Office & bank profile saved.');
+  };
+
+  const pdaCatalog: PdaCatalogConfig =
+    hubState.pdaCatalogConfig ?? DEFAULT_PDA_CATALOG;
+
+  const handleUpdatePdaCatalog = (patch: Partial<PdaCatalogConfig>) => {
+    onUpdateState((prev) => ({
+      ...prev,
+      pdaCatalogConfig: {
+        ...(prev.pdaCatalogConfig ?? DEFAULT_PDA_CATALOG),
+        ...patch,
+      },
+    }));
+    notifySaved(lang === 'es' ? 'Desplegables y rubros actualizados.' : 'Dropdowns & sections updated.');
   };
 
   // OrgChart & Directory
@@ -1700,9 +1759,12 @@ export function ContentManagerModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="content-manager-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-3 sm:p-6 overflow-y-auto"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+      className="fixed inset-0 z-[70] flex items-start sm:items-center justify-center bg-black/60 backdrop-blur-sm p-3 sm:p-6 overflow-y-auto"
     >
-      <div className="bg-white rounded-2xl max-w-5xl w-full max-h-[92vh] overflow-y-auto shadow-2xl border border-[#e5e5ea]">
+      <div className="bg-white rounded-2xl max-w-5xl w-full max-h-[92vh] overflow-y-auto shadow-2xl border border-[#e5e5ea] my-auto">
         <div className="sticky top-0 z-10 bg-white/95 backdrop-blur px-6 py-4 border-b border-[#e5e5ea] flex items-center justify-between gap-4">
           <div>
             <p className="text-[12px] font-medium text-[#0066cc]">
@@ -1768,6 +1830,10 @@ export function ContentManagerModal({
                 ['authorities', lang === 'es' ? 'Autoridades y Crew' : 'Authorities & Crew'],
                 ['directory', lang === 'es' ? 'Organigrama y Dir.' : 'Org & Directory'],
                 ['apps', lang === 'es' ? 'SOPs / Optic / Apps' : 'SOPs / Optic / Apps'],
+                [
+                  'berth_standard',
+                  lang === 'es' ? 'Estándar Excel 5 Hojas' : '5-Sheet Excel Standard',
+                ],
               ] as [ManagerTab, string][]
             ).map(([id, label]) => (
               <button
@@ -3137,6 +3203,341 @@ export function ContentManagerModal({
                               />
                             </div>
                           </div>
+
+                          {/* Strategic & Commercial Deep Intelligence Fields */}
+                          <div className="pt-2.5 border-t border-[#d2d2d7]/70 space-y-2.5">
+                            <div className="text-[11px] font-semibold uppercase tracking-wide text-[#005596]">
+                              {lang === 'es'
+                                ? 'Inteligencia Estratégica, Hinterland, Tarifas y KPIs Comerciales'
+                                : 'Strategic Role, Hinterland Corridors, Tariffs & Commercial KPIs'}
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                              <div>
+                                <label className="block text-[10.5px] text-[#6e6e73] mb-0.5">
+                                  {lang === 'es'
+                                    ? 'Rol estratégico de la terminal (ES)'
+                                    : 'Strategic terminal role (ES)'}
+                                </label>
+                                <textarea
+                                  rows={2}
+                                  value={editingTerminal.commercialProfile?.strategicRole ?? ''}
+                                  onChange={(e) =>
+                                    handleUpdateTerminalCommercial(editingTerminal.id, {
+                                      strategicRole: e.target.value,
+                                    })
+                                  }
+                                  className="w-full px-2.5 py-1.5 text-[12px] bg-white border border-[#d2d2d7] rounded-md"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[10.5px] text-[#6e6e73] mb-0.5">
+                                  {lang === 'es'
+                                    ? 'Rol estratégico de la terminal (EN)'
+                                    : 'Strategic terminal role (EN)'}
+                                </label>
+                                <textarea
+                                  rows={2}
+                                  value={editingTerminal.commercialProfile?.strategicRoleEn ?? ''}
+                                  onChange={(e) =>
+                                    handleUpdateTerminalCommercial(editingTerminal.id, {
+                                      strategicRoleEn: e.target.value,
+                                    })
+                                  }
+                                  className="w-full px-2.5 py-1.5 text-[12px] bg-white border border-[#d2d2d7] rounded-md"
+                                />
+                              </div>
+
+                              <div>
+                                <label className="block text-[10.5px] text-[#6e6e73] mb-0.5">
+                                  {lang === 'es'
+                                    ? 'Corredores Hinterland y Mercados (ES · uno por línea)'
+                                    : 'Hinterland Corridors & Markets (ES · one per line)'}
+                                </label>
+                                <textarea
+                                  rows={2}
+                                  value={(editingTerminal.commercialProfile?.hinterlandCorridors ?? []).join('\n')}
+                                  onChange={(e) =>
+                                    handleUpdateTerminalCommercial(editingTerminal.id, {
+                                      hinterlandCorridors: e.target.value
+                                        .split('\n')
+                                        .map((s) => s.trim())
+                                        .filter(Boolean),
+                                    })
+                                  }
+                                  className="w-full px-2.5 py-1.5 text-[12px] bg-white border border-[#d2d2d7] rounded-md"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[10.5px] text-[#6e6e73] mb-0.5">
+                                  {lang === 'es'
+                                    ? 'Corredores Hinterland y Mercados (EN · uno por línea)'
+                                    : 'Hinterland Corridors & Markets (EN · one per line)'}
+                                </label>
+                                <textarea
+                                  rows={2}
+                                  value={(editingTerminal.commercialProfile?.hinterlandCorridorsEn ?? []).join('\n')}
+                                  onChange={(e) =>
+                                    handleUpdateTerminalCommercial(editingTerminal.id, {
+                                      hinterlandCorridorsEn: e.target.value
+                                        .split('\n')
+                                        .map((s) => s.trim())
+                                        .filter(Boolean),
+                                    })
+                                  }
+                                  className="w-full px-2.5 py-1.5 text-[12px] bg-white border border-[#d2d2d7] rounded-md"
+                                />
+                              </div>
+
+                              <div>
+                                <label className="block text-[10.5px] text-[#6e6e73] mb-0.5">
+                                  {lang === 'es'
+                                    ? 'Servicios de Valor Agregado (ES · uno por línea)'
+                                    : 'Value-Added Services (ES · one per line)'}
+                                </label>
+                                <textarea
+                                  rows={2}
+                                  value={(editingTerminal.commercialProfile?.valueAddedServices ?? []).join('\n')}
+                                  onChange={(e) =>
+                                    handleUpdateTerminalCommercial(editingTerminal.id, {
+                                      valueAddedServices: e.target.value
+                                        .split('\n')
+                                        .map((s) => s.trim())
+                                        .filter(Boolean),
+                                    })
+                                  }
+                                  className="w-full px-2.5 py-1.5 text-[12px] bg-white border border-[#d2d2d7] rounded-md"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[10.5px] text-[#6e6e73] mb-0.5">
+                                  {lang === 'es'
+                                    ? 'Servicios de Valor Agregado (EN · uno por línea)'
+                                    : 'Value-Added Services (EN · one per line)'}
+                                </label>
+                                <textarea
+                                  rows={2}
+                                  value={(editingTerminal.commercialProfile?.valueAddedServicesEn ?? []).join('\n')}
+                                  onChange={(e) =>
+                                    handleUpdateTerminalCommercial(editingTerminal.id, {
+                                      valueAddedServicesEn: e.target.value
+                                        .split('\n')
+                                        .map((s) => s.trim())
+                                        .filter(Boolean),
+                                    })
+                                  }
+                                  className="w-full px-2.5 py-1.5 text-[12px] bg-white border border-[#d2d2d7] rounded-md"
+                                />
+                              </div>
+
+                              <div>
+                                <label className="block text-[10.5px] text-[#6e6e73] mb-0.5">
+                                  {lang === 'es'
+                                    ? 'Esquema Tarifario y Contratación (ES)'
+                                    : 'Tariff & Contract Model (ES)'}
+                                </label>
+                                <textarea
+                                  rows={2}
+                                  value={editingTerminal.commercialProfile?.tariffAndContractModel ?? ''}
+                                  onChange={(e) =>
+                                    handleUpdateTerminalCommercial(editingTerminal.id, {
+                                      tariffAndContractModel: e.target.value,
+                                    })
+                                  }
+                                  className="w-full px-2.5 py-1.5 text-[12px] bg-white border border-[#d2d2d7] rounded-md"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[10.5px] text-[#6e6e73] mb-0.5">
+                                  {lang === 'es'
+                                    ? 'Esquema Tarifario y Contratación (EN)'
+                                    : 'Tariff & Contract Model (EN)'}
+                                </label>
+                                <textarea
+                                  rows={2}
+                                  value={editingTerminal.commercialProfile?.tariffAndContractModelEn ?? ''}
+                                  onChange={(e) =>
+                                    handleUpdateTerminalCommercial(editingTerminal.id, {
+                                      tariffAndContractModelEn: e.target.value,
+                                    })
+                                  }
+                                  className="w-full px-2.5 py-1.5 text-[12px] bg-white border border-[#d2d2d7] rounded-md"
+                                />
+                              </div>
+
+                              <div>
+                                <label className="block text-[10.5px] text-[#6e6e73] mb-0.5">
+                                  {lang === 'es'
+                                    ? 'Protocolo de Ventanas / Nominación (ES)'
+                                    : 'Booking & Berthing Window Protocol (ES)'}
+                                </label>
+                                <textarea
+                                  rows={2}
+                                  value={editingTerminal.commercialProfile?.bookingAndWindowProtocol ?? ''}
+                                  onChange={(e) =>
+                                    handleUpdateTerminalCommercial(editingTerminal.id, {
+                                      bookingAndWindowProtocol: e.target.value,
+                                    })
+                                  }
+                                  className="w-full px-2.5 py-1.5 text-[12px] bg-white border border-[#d2d2d7] rounded-md"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[10.5px] text-[#6e6e73] mb-0.5">
+                                  {lang === 'es'
+                                    ? 'Protocolo de Ventanas / Nominación (EN)'
+                                    : 'Booking & Berthing Window Protocol (EN)'}
+                                </label>
+                                <textarea
+                                  rows={2}
+                                  value={editingTerminal.commercialProfile?.bookingAndWindowProtocolEn ?? ''}
+                                  onChange={(e) =>
+                                    handleUpdateTerminalCommercial(editingTerminal.id, {
+                                      bookingAndWindowProtocolEn: e.target.value,
+                                    })
+                                  }
+                                  className="w-full px-2.5 py-1.5 text-[12px] bg-white border border-[#d2d2d7] rounded-md"
+                                />
+                              </div>
+
+                              <div>
+                                <label className="block text-[10.5px] text-[#6e6e73] mb-0.5">
+                                  {lang === 'es'
+                                    ? 'Pipeline de Expansión y CapEx (ES)'
+                                    : 'Expansion Pipeline & CapEx (ES)'}
+                                </label>
+                                <textarea
+                                  rows={2}
+                                  value={editingTerminal.commercialProfile?.expansionPipeline ?? ''}
+                                  onChange={(e) =>
+                                    handleUpdateTerminalCommercial(editingTerminal.id, {
+                                      expansionPipeline: e.target.value,
+                                    })
+                                  }
+                                  className="w-full px-2.5 py-1.5 text-[12px] bg-white border border-[#d2d2d7] rounded-md"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[10.5px] text-[#6e6e73] mb-0.5">
+                                  {lang === 'es'
+                                    ? 'Pipeline de Expansión y CapEx (EN)'
+                                    : 'Expansion Pipeline & CapEx (EN)'}
+                                </label>
+                                <textarea
+                                  rows={2}
+                                  value={editingTerminal.commercialProfile?.expansionPipelineEn ?? ''}
+                                  onChange={(e) =>
+                                    handleUpdateTerminalCommercial(editingTerminal.id, {
+                                      expansionPipelineEn: e.target.value,
+                                    })
+                                  }
+                                  className="w-full px-2.5 py-1.5 text-[12px] bg-white border border-[#d2d2d7] rounded-md"
+                                />
+                              </div>
+                            </div>
+
+                            {/* Commercial KPIs Editor */}
+                            <div className="space-y-1.5">
+                              <div className="flex items-center justify-between">
+                                <span className="text-[10.5px] font-medium text-[#1d1d1f]">
+                                  {lang === 'es'
+                                    ? `Indicadores Comerciales / KPIs (${editingTerminal.commercialProfile?.commercialKPIs?.length ?? 0})`
+                                    : `Commercial KPIs (${editingTerminal.commercialProfile?.commercialKPIs?.length ?? 0})`}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const current = editingTerminal.commercialProfile?.commercialKPIs ?? [];
+                                    handleUpdateTerminalCommercial(editingTerminal.id, {
+                                      commercialKPIs: [
+                                        ...current,
+                                        {
+                                          label: 'Nuevo KPI',
+                                          labelEn: 'New KPI',
+                                          value: '—',
+                                          note: '',
+                                          noteEn: '',
+                                        },
+                                      ],
+                                    });
+                                  }}
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 text-[10.5px] font-medium bg-white hover:bg-[#e5e5ea] border border-[#d2d2d7] rounded"
+                                >
+                                  <Plus className="w-3 h-3" />
+                                  {lang === 'es' ? 'Agregar KPI' : 'Add KPI'}
+                                </button>
+                              </div>
+                              {(editingTerminal.commercialProfile?.commercialKPIs ?? []).map((kpi, kpiIdx) => (
+                                <div
+                                  key={`kpi-edit-${kpiIdx}`}
+                                  className="grid grid-cols-1 sm:grid-cols-12 gap-1.5 items-center bg-white p-1.5 rounded border border-[#e5e5ea]"
+                                >
+                                  <input
+                                    type="text"
+                                    value={kpi.label}
+                                    onChange={(e) => {
+                                      const next = [...(editingTerminal.commercialProfile?.commercialKPIs ?? [])];
+                                      next[kpiIdx] = { ...next[kpiIdx], label: e.target.value };
+                                      handleUpdateTerminalCommercial(editingTerminal.id, { commercialKPIs: next });
+                                    }}
+                                    placeholder="Etiqueta (ES)"
+                                    className="sm:col-span-3 px-2 py-1 text-[11px] border border-[#d2d2d7] rounded"
+                                  />
+                                  <input
+                                    type="text"
+                                    value={kpi.labelEn}
+                                    onChange={(e) => {
+                                      const next = [...(editingTerminal.commercialProfile?.commercialKPIs ?? [])];
+                                      next[kpiIdx] = { ...next[kpiIdx], labelEn: e.target.value };
+                                      handleUpdateTerminalCommercial(editingTerminal.id, { commercialKPIs: next });
+                                    }}
+                                    placeholder="Label (EN)"
+                                    className="sm:col-span-3 px-2 py-1 text-[11px] border border-[#d2d2d7] rounded"
+                                  />
+                                  <input
+                                    type="text"
+                                    value={kpi.value}
+                                    onChange={(e) => {
+                                      const next = [...(editingTerminal.commercialProfile?.commercialKPIs ?? [])];
+                                      next[kpiIdx] = { ...next[kpiIdx], value: e.target.value };
+                                      handleUpdateTerminalCommercial(editingTerminal.id, { commercialKPIs: next });
+                                    }}
+                                    placeholder="Valor / Value"
+                                    className="sm:col-span-2 px-2 py-1 text-[11px] font-semibold border border-[#d2d2d7] rounded"
+                                  />
+                                  <input
+                                    type="text"
+                                    value={lang === 'es' ? kpi.note ?? '' : kpi.noteEn ?? kpi.note ?? ''}
+                                    onChange={(e) => {
+                                      const next = [...(editingTerminal.commercialProfile?.commercialKPIs ?? [])];
+                                      next[kpiIdx] = {
+                                        ...next[kpiIdx],
+                                        ...(lang === 'es'
+                                          ? { note: e.target.value }
+                                          : { noteEn: e.target.value }),
+                                      };
+                                      handleUpdateTerminalCommercial(editingTerminal.id, { commercialKPIs: next });
+                                    }}
+                                    placeholder={lang === 'es' ? 'Nota (ES)' : 'Note (EN)'}
+                                    className="sm:col-span-3 px-2 py-1 text-[11px] border border-[#d2d2d7] rounded"
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const next = (editingTerminal.commercialProfile?.commercialKPIs ?? []).filter(
+                                        (_, idx) => idx !== kpiIdx
+                                      );
+                                      handleUpdateTerminalCommercial(editingTerminal.id, { commercialKPIs: next });
+                                    }}
+                                    className="sm:col-span-1 inline-flex items-center justify-center p-1 text-rose-600 hover:bg-rose-50 rounded"
+                                    title={lang === 'es' ? 'Eliminar KPI' : 'Remove KPI'}
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
                         </div>
                       </div>
                     )}
@@ -4181,6 +4582,165 @@ export function ContentManagerModal({
                             className="px-2 py-1 text-[11.5px] bg-white border border-[#d2d2d7] rounded self-start"
                           />
                         </div>
+
+                        {/* Subterminal Strategic & Commercial Fields */}
+                        <div className="pt-2 border-t border-[#e5e5ea] space-y-2">
+                          <div className="text-[10.5px] font-semibold uppercase tracking-wide text-[#005596]">
+                            {lang === 'es'
+                              ? 'Inteligencia Comercial y Estratégica de la Subterminal'
+                              : 'Subterminal Commercial & Strategic Intelligence'}
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <textarea
+                              rows={2}
+                              value={
+                                lang === 'es'
+                                  ? conc.strategicRole ?? ''
+                                  : conc.strategicRoleEn ?? conc.strategicRole ?? ''
+                              }
+                              onChange={(e) =>
+                                handleUpdateConcessionaire(
+                                  editingTerminal.id,
+                                  conc.id,
+                                  lang === 'es'
+                                    ? { strategicRole: e.target.value }
+                                    : { strategicRoleEn: e.target.value }
+                                )
+                              }
+                              placeholder={
+                                lang === 'es'
+                                  ? 'Rol estratégico comercial de la subterminal'
+                                  : 'Subterminal strategic commercial role'
+                              }
+                              className="px-2 py-1 text-[11.5px] bg-white border border-[#d2d2d7] rounded"
+                            />
+                            <textarea
+                              rows={2}
+                              value={
+                                lang === 'es'
+                                  ? conc.hinterlandAndClients ?? ''
+                                  : conc.hinterlandAndClientsEn ?? conc.hinterlandAndClients ?? ''
+                              }
+                              onChange={(e) =>
+                                handleUpdateConcessionaire(
+                                  editingTerminal.id,
+                                  conc.id,
+                                  lang === 'es'
+                                    ? { hinterlandAndClients: e.target.value }
+                                    : { hinterlandAndClientsEn: e.target.value }
+                                )
+                              }
+                              placeholder={
+                                lang === 'es'
+                                  ? 'Hinterland, cadenas industriales y clientes atendidos'
+                                  : 'Hinterland, industrial chains & clients served'
+                              }
+                              className="px-2 py-1 text-[11.5px] bg-white border border-[#d2d2d7] rounded"
+                            />
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <textarea
+                              rows={2}
+                              value={(lang === 'es'
+                                ? conc.commercialServices ?? []
+                                : conc.commercialServicesEn ?? conc.commercialServices ?? []
+                              ).join('\n')}
+                              onChange={(e) => {
+                                const lines = e.target.value
+                                  .split('\n')
+                                  .map((s) => s.trim())
+                                  .filter(Boolean);
+                                handleUpdateConcessionaire(
+                                  editingTerminal.id,
+                                  conc.id,
+                                  lang === 'es'
+                                    ? { commercialServices: lines }
+                                    : { commercialServicesEn: lines }
+                                );
+                              }}
+                              placeholder={
+                                lang === 'es'
+                                  ? 'Servicios comerciales (uno por línea)'
+                                  : 'Commercial services (one per line)'
+                              }
+                              className="px-2 py-1 text-[11.5px] bg-white border border-[#d2d2d7] rounded"
+                            />
+                            <textarea
+                              rows={2}
+                              value={(lang === 'es'
+                                ? conc.competitiveAdvantages ?? []
+                                : conc.competitiveAdvantagesEn ?? conc.competitiveAdvantages ?? []
+                              ).join('\n')}
+                              onChange={(e) => {
+                                const lines = e.target.value
+                                  .split('\n')
+                                  .map((s) => s.trim())
+                                  .filter(Boolean);
+                                handleUpdateConcessionaire(
+                                  editingTerminal.id,
+                                  conc.id,
+                                  lang === 'es'
+                                    ? { competitiveAdvantages: lines }
+                                    : { competitiveAdvantagesEn: lines }
+                                );
+                              }}
+                              placeholder={
+                                lang === 'es'
+                                  ? 'Ventajas competitivas (una por línea)'
+                                  : 'Competitive advantages (one per line)'
+                              }
+                              className="px-2 py-1 text-[11.5px] bg-white border border-[#d2d2d7] rounded"
+                            />
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <textarea
+                              rows={2}
+                              value={
+                                lang === 'es'
+                                  ? conc.contractAndTariffNotes ?? ''
+                                  : conc.contractAndTariffNotesEn ?? conc.contractAndTariffNotes ?? ''
+                              }
+                              onChange={(e) =>
+                                handleUpdateConcessionaire(
+                                  editingTerminal.id,
+                                  conc.id,
+                                  lang === 'es'
+                                    ? { contractAndTariffNotes: e.target.value }
+                                    : { contractAndTariffNotesEn: e.target.value }
+                                )
+                              }
+                              placeholder={
+                                lang === 'es'
+                                  ? 'Esquema contractual, cesión y notas tarifarias'
+                                  : 'Contract model, concession terms & tariff notes'
+                              }
+                              className="px-2 py-1 text-[11.5px] bg-white border border-[#d2d2d7] rounded"
+                            />
+                            <textarea
+                              rows={2}
+                              value={
+                                lang === 'es'
+                                  ? conc.vesselNominationNotes ?? ''
+                                  : conc.vesselNominationNotesEn ?? conc.vesselNominationNotes ?? ''
+                              }
+                              onChange={(e) =>
+                                handleUpdateConcessionaire(
+                                  editingTerminal.id,
+                                  conc.id,
+                                  lang === 'es'
+                                    ? { vesselNominationNotes: e.target.value }
+                                    : { vesselNominationNotesEn: e.target.value }
+                                )
+                              }
+                              placeholder={
+                                lang === 'es'
+                                  ? 'Protocolo de nominación de buques y ventanas'
+                                  : 'Vessel nomination & berthing window protocol'
+                              }
+                              className="px-2 py-1 text-[11.5px] bg-white border border-[#d2d2d7] rounded"
+                            />
+                          </div>
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -4892,38 +5452,57 @@ export function ContentManagerModal({
                       </option>
                     ))}
                   </select>
-                  <input
-                    type="number"
-                    step="0.01"
-                    value={newTariffRate}
-                    onChange={(e) => setNewTariffRate(Number(e.target.value) || 0)}
-                    placeholder="Rate"
-                    className="px-2.5 py-2 text-[12px] font-mono bg-white border border-[#d2d2d7] rounded-lg"
-                  />
                   <select
-                    value={newTariffCurrency}
-                    onChange={(e) => setNewTariffCurrency(e.target.value as 'USD' | 'MXN')}
-                    aria-label="Currency"
-                    className="px-2.5 py-2 text-[12px] bg-white border border-[#d2d2d7] rounded-lg"
+                    value={newTariffTerminalId}
+                    onChange={(e) => setNewTariffTerminalId(e.target.value)}
+                    aria-label="New tariff terminal"
+                    className="sm:col-span-2 px-2.5 py-2 text-[12px] bg-white border border-[#d2d2d7] rounded-lg"
                   >
-                    <option value="USD">USD</option>
-                    <option value="MXN">MXN</option>
+                    <option value="ALL">
+                      {lang === 'es' ? 'Terminal: Todas' : 'Terminal: ALL'}
+                    </option>
+                    {portTerminalOptions.map((opt) => (
+                      <option key={opt.id} value={opt.id}>
+                        {opt.label}
+                      </option>
+                    ))}
                   </select>
-                  <input
-                    type="number"
-                    min={0}
-                    max={30}
-                    value={newTariffVatPct}
-                    onChange={(e) => setNewTariffVatPct(Number(e.target.value) || 0)}
-                    placeholder="IVA %"
-                    className="px-2.5 py-2 text-[12px] font-mono bg-white border border-[#d2d2d7] rounded-lg"
-                  />
-                  <button
-                    type="submit"
-                    className="px-3 py-2 text-[12px] font-medium text-white bg-[#0066cc] rounded-lg"
-                  >
-                    {lang === 'es' ? '+ Tarifa / Fórmula' : '+ Add Tariff'}
-                  </button>
+                  <div className="flex gap-1.5">
+                    <input
+                      type="number"
+                      step="0.01"
+                      value={newTariffRate}
+                      onChange={(e) => setNewTariffRate(Number(e.target.value) || 0)}
+                      placeholder="Rate"
+                      className="flex-1 min-w-0 px-2 py-2 text-[12px] font-mono bg-white border border-[#d2d2d7] rounded-lg"
+                    />
+                    <select
+                      value={newTariffCurrency}
+                      onChange={(e) => setNewTariffCurrency(e.target.value as 'USD' | 'MXN')}
+                      aria-label="Currency"
+                      className="w-20 px-1.5 py-2 text-[12px] bg-white border border-[#d2d2d7] rounded-lg"
+                    >
+                      <option value="USD">USD</option>
+                      <option value="MXN">MXN</option>
+                    </select>
+                  </div>
+                  <div className="flex gap-1.5">
+                    <input
+                      type="number"
+                      min={0}
+                      max={30}
+                      value={newTariffVatPct}
+                      onChange={(e) => setNewTariffVatPct(Number(e.target.value) || 0)}
+                      placeholder="IVA %"
+                      className="w-16 px-2 py-2 text-[12px] font-mono bg-white border border-[#d2d2d7] rounded-lg"
+                    />
+                    <button
+                      type="submit"
+                      className="flex-1 px-3 py-2 text-[12px] font-medium text-white bg-[#0066cc] rounded-lg whitespace-nowrap"
+                    >
+                      {lang === 'es' ? '+ Tarifa' : '+ Add'}
+                    </button>
+                  </div>
                 </div>
 
                 {newTariffFormula === 'custom_expression' && (
@@ -5027,10 +5606,11 @@ export function ContentManagerModal({
                         aria-label="Charge section"
                         className="sm:col-span-2 px-2 py-1 bg-[#f5f5f7] border border-[#d2d2d7] rounded"
                       >
-                        <option value="port">Port Charges</option>
-                        <option value="crew">Crew Charges</option>
-                        <option value="husbandry">Husbandry Charges</option>
-                        <option value="agency">Agency Charges</option>
+                        {pdaCatalog.rubros.map((r) => (
+                          <option key={r.key} value={r.key}>
+                            {r.title}
+                          </option>
+                        ))}
                       </select>
 
                       <select
@@ -5101,11 +5681,48 @@ export function ContentManagerModal({
                         <option value="ALL">
                           {lang === 'es' ? 'Buques: Todos' : 'Vessels: ALL'}
                         </option>
-                        {PDA_VESSEL_TYPE_OPTIONS.map((vt) => (
+                        {pdaCatalog.vesselTypes.map((vt) => (
                           <option key={vt} value={vt}>
                             {vt}
                           </option>
                         ))}
+                      </select>
+
+                      <select
+                        value={!t.terminalId || t.terminalId === 'ALL' ? 'ALL' : t.terminalId}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          if (val === 'ALL') {
+                            handleUpdateTariff(t.id, {
+                              terminalId: 'ALL',
+                              terminalName: undefined,
+                            });
+                          } else {
+                            const opt = portTerminalOptions.find((o) => o.id === val);
+                            handleUpdateTariff(t.id, {
+                              terminalId: val,
+                              terminalName: opt?.name ?? t.terminalName,
+                            });
+                          }
+                        }}
+                        aria-label="Applicable terminal"
+                        className="sm:col-span-4 px-2 py-1 bg-[#f5f5f7] border border-[#d2d2d7] rounded"
+                      >
+                        <option value="ALL">
+                          {lang === 'es' ? 'Terminal: Todas' : 'Terminal: ALL'}
+                        </option>
+                        {portTerminalOptions.map((opt) => (
+                          <option key={opt.id} value={opt.id}>
+                            {opt.label}
+                          </option>
+                        ))}
+                        {t.terminalId &&
+                          t.terminalId !== 'ALL' &&
+                          !portTerminalOptions.some((o) => o.id === t.terminalId) && (
+                            <option value={t.terminalId}>
+                              {t.terminalName || t.terminalId}
+                            </option>
+                          )}
                       </select>
                     </div>
 
@@ -5133,11 +5750,46 @@ export function ContentManagerModal({
                             {t.subItems.map((sub) => (
                               <div
                                 key={sub.id}
-                                className="flex items-center gap-1.5 p-1.5 rounded bg-[#f5f5f7] border border-[#e5e5ea] text-[11px]"
+                                className="flex flex-wrap items-center gap-1.5 p-1.5 rounded bg-[#f5f5f7] border border-[#e5e5ea] text-[11px]"
                               >
-                                <span className="flex-1 truncate font-medium text-[#1d1d1f]">
-                                  {lang === 'es' ? sub.label : sub.labelEn}
-                                </span>
+                                <input
+                                  type="text"
+                                  value={lang === 'es' ? sub.label : sub.labelEn}
+                                  onChange={(e) => {
+                                    const val = e.target.value;
+                                    handleUpdateTariff(t.id, {
+                                      subItems: t.subItems?.map((s) =>
+                                        s.id === sub.id
+                                          ? lang === 'es'
+                                            ? { ...s, label: val }
+                                            : { ...s, labelEn: val }
+                                          : s
+                                      ),
+                                    });
+                                  }}
+                                  aria-label="Sub-item label"
+                                  className="flex-1 min-w-[110px] px-1.5 py-0.5 font-medium text-[#1d1d1f] bg-white border border-[#d2d2d7] rounded"
+                                />
+                                <select
+                                  value={sub.calcMode}
+                                  onChange={(e) => {
+                                    const nextMode = e.target.value as PdaSubItemCalcMode;
+                                    handleUpdateTariff(t.id, {
+                                      subItems: t.subItems?.map((s) =>
+                                        s.id === sub.id ? { ...s, calcMode: nextMode } : s
+                                      ),
+                                    });
+                                  }}
+                                  aria-label="Sub-item mode"
+                                  className="px-1.5 py-0.5 bg-white border border-[#d2d2d7] rounded"
+                                >
+                                  <option value="per_qty">Por serv.</option>
+                                  <option value="fixed">Fijo</option>
+                                  <option value="grt_rate">GRT×f</option>
+                                  <option value="grt_mov">GRT×f×m</option>
+                                  <option value="loa_hrs">LOA×h</option>
+                                  <option value="tug_hrs">Tug×h</option>
+                                </select>
                                 <input
                                   type="number"
                                   step="0.01"
@@ -5221,93 +5873,6 @@ export function ContentManagerModal({
               </div>
 
               {/* PDA Format Presets Manager */}
-              <div className="p-4 rounded-xl bg-[#f5f5f7] border border-[#e5e5ea] space-y-3">
-                <div className="text-[13px] font-semibold text-[#1d1d1f]">
-                  {lang === 'es'
-                    ? 'Formatos / Plantillas PDA disponibles'
-                    : 'Available PDA Format Presets'}
-                </div>
-                <form onSubmit={handleAddPdaFormat} className="grid grid-cols-1 sm:grid-cols-5 gap-2">
-                  <input
-                    type="text"
-                    required
-                    value={newFormatName}
-                    onChange={(e) => setNewFormatName(e.target.value)}
-                    placeholder={lang === 'es' ? 'Nombre del formato PDA' : 'Preset name'}
-                    className="px-2.5 py-1.5 text-[12px] bg-white border border-[#d2d2d7] rounded-lg"
-                  />
-                  <select
-                    value={newFormatVesselType}
-                    onChange={(e) => setNewFormatVesselType(e.target.value as PdaVesselType)}
-                    className="px-2.5 py-1.5 text-[12px] bg-white border border-[#d2d2d7] rounded-lg"
-                  >
-                    {PDA_VESSEL_TYPE_OPTIONS.map((vt) => (
-                      <option key={vt} value={vt}>
-                        {vt}
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    value={newFormatPurpose}
-                    onChange={(e) => setNewFormatPurpose(e.target.value as PdaPurpose)}
-                    className="px-2.5 py-1.5 text-[12px] bg-white border border-[#d2d2d7] rounded-lg"
-                  >
-                    {PDA_PURPOSE_OPTIONS.map((p) => (
-                      <option key={p} value={p}>
-                        {p}
-                      </option>
-                    ))}
-                  </select>
-                  <div className="flex gap-1.5">
-                    <input
-                      type="text"
-                      value={newFormatCargo}
-                      onChange={(e) => setNewFormatCargo(e.target.value)}
-                      placeholder="Cargo"
-                      className="flex-1 min-w-0 px-2 py-1.5 text-[12px] bg-white border border-[#d2d2d7] rounded-lg"
-                    />
-                    <input
-                      type="number"
-                      value={newFormatQty}
-                      onChange={(e) => setNewFormatQty(Number(e.target.value) || 0)}
-                      className="w-20 px-2 py-1.5 text-[12px] font-mono bg-white border border-[#d2d2d7] rounded-lg"
-                    />
-                  </div>
-                  <button
-                    type="submit"
-                    className="px-3 py-1.5 text-[12px] font-medium text-white bg-[#1d1d1f] rounded-lg"
-                  >
-                    {lang === 'es' ? '+ Formato PDA' : '+ Add Preset'}
-                  </button>
-                </form>
-
-                <div className="space-y-1.5">
-                  {(hubState.pdaFormats ?? []).map((fmt) => (
-                    <div
-                      key={fmt.id}
-                      className="px-3 py-2 bg-white border border-[#e5e5ea] rounded-lg flex items-center justify-between gap-2 text-[12px]"
-                    >
-                      <div>
-                        <span className="font-semibold text-[#1d1d1f]">
-                          {lang === 'es' ? fmt.name : fmt.nameEn}
-                        </span>
-                        <span className="text-[#6e6e73] ml-2">
-                          {fmt.vesselType} · {fmt.purpose} · {fmt.defaultCargo} ({fmt.defaultQuantity.toLocaleString('en-US')} MT)
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => handleDeletePdaFormat(fmt.id)}
-                        className="p-1 text-[#6e6e73] hover:text-[#dc2626]"
-                        aria-label="Delete preset"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
               {/* ISS Office Full Style & Bank Details Editor */}
               {(() => {
                 const prof =
@@ -5380,6 +5945,158 @@ export function ContentManagerModal({
                   </div>
                 );
               })()}
+
+              {/* Google Sheet Historial PDAs & Carpeta Drive PDFs */}
+              <div className="p-4 rounded-xl bg-[#f5f5f7] border border-[#e5e5ea] space-y-3">
+                <div className="text-[13px] font-semibold text-[#1d1d1f]">
+                  {lang === 'es'
+                    ? 'Google Sheet de PDAs Guardadas y Carpeta Drive de PDFs'
+                    : 'Saved PDAs Google Sheet & Drive PDF Folder'}
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-[12px]">
+                  <div>
+                    <label className="block text-[11px] font-medium text-[#6e6e73] mb-1">
+                      {lang === 'es'
+                        ? 'URL Google Sheet o Web App Apps Script (/exec) para PDAs'
+                        : 'PDA History Google Sheet or Apps Script /exec URL'}
+                    </label>
+                    <input
+                      type="url"
+                      value={hubState.pdaHistorySheetSync?.sheetUrl ?? ''}
+                      onChange={(e) =>
+                        onUpdateState((prev) => ({
+                          ...prev,
+                          pdaHistorySheetSync: {
+                            ...(prev.pdaHistorySheetSync ?? { sheetUrl: '', autoSyncOnSave: true }),
+                            sheetUrl: e.target.value,
+                          },
+                        }))
+                      }
+                      placeholder="https://docs.google.com/spreadsheets/d/... o https://script.google.com/macros/s/.../exec"
+                      className="w-full px-2.5 py-1.5 font-mono bg-white border border-[#d2d2d7] rounded-lg"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-[#6e6e73] mb-1">
+                      {lang === 'es'
+                        ? 'Carpeta Google Drive donde guardar los PDFs PDA'
+                        : 'Google Drive Folder URL for PDA PDFs'}
+                    </label>
+                    <input
+                      type="url"
+                      value={hubState.pdaDriveFolderUrl ?? ''}
+                      onChange={(e) =>
+                        onUpdateState((prev) => ({
+                          ...prev,
+                          pdaDriveFolderUrl: e.target.value,
+                        }))
+                      }
+                      placeholder="https://drive.google.com/drive/folders/..."
+                      className="w-full px-2.5 py-1.5 font-mono bg-white border border-[#d2d2d7] rounded-lg"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Editable Dropdown Catalogs & Rubro Titles */}
+              <div className="p-4 rounded-xl bg-[#f5f5f7] border border-[#e5e5ea] space-y-4">
+                <div className="text-[13px] font-semibold text-[#1d1d1f]">
+                  {lang === 'es'
+                    ? 'Desplegables (Tipos de Buque, Propósitos) y Nombres de Rubros'
+                    : 'Editable PDA Dropdowns (Vessel Types, Purposes) & Rubro Names'}
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-[12px]">
+                  <div>
+                    <label className="block text-[11px] font-medium text-[#6e6e73] mb-1">
+                      {lang === 'es'
+                        ? 'Tipos de Embarcación (uno por línea)'
+                        : 'Vessel Types (one per line)'}
+                    </label>
+                    <textarea
+                      rows={6}
+                      value={pdaCatalog.vesselTypes.join('\n')}
+                      onChange={(e) =>
+                        handleUpdatePdaCatalog({
+                          vesselTypes: e.target.value
+                            .split('\n')
+                            .map((s) => s.trim())
+                            .filter(Boolean),
+                        })
+                      }
+                      className="w-full px-2.5 py-1.5 bg-white border border-[#d2d2d7] rounded-lg"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-[#6e6e73] mb-1">
+                      {lang === 'es'
+                        ? 'Propósitos / Categorías de Llamada (uno por línea)'
+                        : 'Purposes / Call Categories (one per line)'}
+                    </label>
+                    <textarea
+                      rows={6}
+                      value={pdaCatalog.purposes.join('\n')}
+                      onChange={(e) =>
+                        handleUpdatePdaCatalog({
+                          purposes: e.target.value
+                            .split('\n')
+                            .map((s) => s.trim())
+                            .filter(Boolean),
+                        })
+                      }
+                      className="w-full px-2.5 py-1.5 bg-white border border-[#d2d2d7] rounded-lg"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <div className="text-[11.5px] font-semibold text-[#424245]">
+                    {lang === 'es' ? 'Títulos y subtítulos de los 4 rubros:' : '4 Rubro Titles & Subtitles:'}
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[12px]">
+                    {pdaCatalog.rubros.map((r) => (
+                      <div
+                        key={r.key}
+                        className="p-2.5 bg-white border border-[#d2d2d7] rounded-lg space-y-1.5"
+                      >
+                        <div className="text-[10.5px] font-mono uppercase text-[#6e6e73]">
+                          Rubro: {r.key}
+                        </div>
+                        <input
+                          type="text"
+                          value={r.title}
+                          onChange={(e) =>
+                            handleUpdatePdaCatalog({
+                              rubros: pdaCatalog.rubros.map((item) =>
+                                item.key === r.key ? { ...item, title: e.target.value } : item
+                              ),
+                            })
+                          }
+                          placeholder="Rubro Title"
+                          className="w-full px-2 py-1 font-semibold bg-[#f5f5f7] border border-[#d2d2d7] rounded"
+                        />
+                        <input
+                          type="text"
+                          value={lang === 'es' ? r.subtitleEs : r.subtitleEn}
+                          onChange={(e) =>
+                            handleUpdatePdaCatalog({
+                              rubros: pdaCatalog.rubros.map((item) =>
+                                item.key === r.key
+                                  ? lang === 'es'
+                                    ? { ...item, subtitleEs: e.target.value }
+                                    : { ...item, subtitleEn: e.target.value }
+                                  : item
+                              ),
+                            })
+                          }
+                          placeholder="Subtitle"
+                          className="w-full px-2 py-1 text-[11px] bg-[#f5f5f7] border border-[#d2d2d7] rounded"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
             </div>
           )}
 
@@ -5798,52 +6515,60 @@ export function ContentManagerModal({
                 {portDirectory.map((d) => (
                   <div
                     key={d.id}
-                    className="p-3 rounded-xl border border-[#e5e5ea] bg-white grid grid-cols-1 sm:grid-cols-12 gap-2 items-center"
+                    className="p-3 rounded-xl border border-[#e5e5ea] bg-white space-y-2"
                   >
-                    <input
-                      type="text"
-                      value={d.organization}
-                      onChange={(e) =>
-                        handleUpdateDirectory(d.id, { organization: e.target.value })
-                      }
-                      aria-label="Organization"
-                      className="sm:col-span-3 px-2.5 py-1.5 text-[12px] font-medium bg-[#f5f5f7] border border-[#d2d2d7] rounded-md"
-                    />
-                    <input
-                      type="text"
-                      value={d.contactName}
-                      onChange={(e) =>
-                        handleUpdateDirectory(d.id, { contactName: e.target.value })
-                      }
-                      aria-label="Contact name"
-                      className="sm:col-span-3 px-2.5 py-1.5 text-[12px] bg-[#f5f5f7] border border-[#d2d2d7] rounded-md"
-                    />
-                    <input
-                      type="email"
-                      value={d.email}
-                      onChange={(e) =>
-                        handleUpdateDirectory(d.id, { email: e.target.value })
-                      }
-                      aria-label="Contact email"
-                      className="sm:col-span-3 px-2.5 py-1.5 text-[11px] font-mono bg-[#f5f5f7] border border-[#d2d2d7] rounded-md"
-                    />
-                    <input
-                      type="text"
-                      value={d.phone}
-                      onChange={(e) =>
-                        handleUpdateDirectory(d.id, { phone: e.target.value })
-                      }
-                      aria-label="Contact phone"
-                      className="sm:col-span-2 px-2.5 py-1.5 text-[11px] font-mono bg-[#f5f5f7] border border-[#d2d2d7] rounded-md"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteDirectory(d.id)}
-                      aria-label="Delete contact"
-                      className="sm:col-span-1 justify-self-end p-1 text-[#6e6e73] hover:text-[#dc2626]"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="font-semibold text-[#0066cc]">
+                        {DIR_CATEGORY_LABELS[d.category]?.[lang] ?? d.category}
+                      </span>
+                      <span className="font-mono text-[#6e6e73]">{d.portId}</span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+                      <input
+                        type="text"
+                        value={d.organization}
+                        onChange={(e) =>
+                          handleUpdateDirectory(d.id, { organization: e.target.value })
+                        }
+                        aria-label="Organization"
+                        className="sm:col-span-3 px-2.5 py-1.5 text-[12px] font-medium bg-[#f5f5f7] border border-[#d2d2d7] rounded-md"
+                      />
+                      <input
+                        type="text"
+                        value={d.contactName}
+                        onChange={(e) =>
+                          handleUpdateDirectory(d.id, { contactName: e.target.value })
+                        }
+                        aria-label="Contact name"
+                        className="sm:col-span-3 px-2.5 py-1.5 text-[12px] bg-[#f5f5f7] border border-[#d2d2d7] rounded-md"
+                      />
+                      <input
+                        type="email"
+                        value={d.email}
+                        onChange={(e) =>
+                          handleUpdateDirectory(d.id, { email: e.target.value })
+                        }
+                        aria-label="Contact email"
+                        className="sm:col-span-3 px-2.5 py-1.5 text-[11px] font-mono bg-[#f5f5f7] border border-[#d2d2d7] rounded-md"
+                      />
+                      <input
+                        type="text"
+                        value={d.phone}
+                        onChange={(e) =>
+                          handleUpdateDirectory(d.id, { phone: e.target.value })
+                        }
+                        aria-label="Contact phone"
+                        className="sm:col-span-2 px-2.5 py-1.5 text-[11px] font-mono bg-[#f5f5f7] border border-[#d2d2d7] rounded-md"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteDirectory(d.id)}
+                        aria-label="Delete contact"
+                        className="sm:col-span-1 justify-self-end p-1 text-[#6e6e73] hover:text-[#dc2626]"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -7588,6 +8313,16 @@ export function ContentManagerModal({
               </div>
             );
           })()}
+
+          {tab === 'berth_standard' && (
+            <BerthMasterStandardTab
+              initialPortId={portId}
+              hubState={hubState}
+              lang={lang}
+              onUpdateState={onUpdateState}
+              onNotify={notifySaved}
+            />
+          )}
         </div>
       </div>
     </div>

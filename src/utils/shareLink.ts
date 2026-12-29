@@ -11,7 +11,8 @@ export type ShareSectionKey =
   | 'lineup'
   | 'tariffs_pda'
   | 'authorities'
-  | 'directory_knowledge';
+  | 'directory_knowledge'
+  | 'port_intelligence_suite';
 
 export interface ShareSectionMeta {
   key: ShareSectionKey;
@@ -122,6 +123,15 @@ export const SHARE_SECTION_CATALOG: ShareSectionMeta[] = [
     descEn: 'ISS contacts, operational procedures, and internal tools.',
     anchorHref: '#hub-knowledge',
     defaultOperational: false,
+  },
+  {
+    key: 'port_intelligence_suite',
+    labelEs: '12. Suite Operativa: Compatibilidad, Clima, Intermodal, SOF y Comparador',
+    labelEn: '12. Operational Suite: Vessel Fit, Seasonality, Intermodal, SOF & Comparator',
+    descEs: 'Validador buque-muelle, densidad/FWA, aeropuertos/Medevac, bunkering, avisos náuticos, SOF y comparador.',
+    descEn: 'Vessel-berth fit checker, density/FWA, airports/Medevac, bunkering, nautical alerts, SOF & comparator.',
+    anchorHref: '#port-suite',
+    defaultOperational: true,
   },
 ];
 

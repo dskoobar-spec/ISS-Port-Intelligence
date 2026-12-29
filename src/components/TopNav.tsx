@@ -246,6 +246,15 @@ export function TopNav({
               <button
                 type="button"
                 onClick={onOpenContentManager}
+                aria-label="Content Manager"
+                title="Content Manager"
+                className="sm:hidden inline-flex items-center justify-center w-8 h-8 text-[#1d1d1f] bg-[#f5f5f7] hover:bg-[#e5e5ea] border border-[#d2d2d7] rounded-lg transition-colors shrink-0"
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={onOpenContentManager}
                 className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 text-[12.5px] font-medium text-[#1d1d1f] bg-[#f5f5f7] hover:bg-[#e5e5ea] border border-[#d2d2d7] rounded-lg transition-colors whitespace-nowrap shrink-0"
               >
                 <SlidersHorizontal className="w-3.5 h-3.5" />

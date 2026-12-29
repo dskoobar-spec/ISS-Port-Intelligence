@@ -154,7 +154,7 @@ function formatFriendlyDate(): string {
   return `${months[now.getMonth()]}, ${day}${suffix}, ${now.getFullYear()}.`;
 }
 
-export function exportPdaToPdf(params: {
+export function exportPdaToPdfWithArtifact(params: {
   filename: string;
   port: PortProfile;
   area?: PortArea;
@@ -163,8 +163,9 @@ export function exportPdaToPdf(params: {
   lang: Language;
   sheetSourceUrl?: string;
   officeProfile?: PdaOfficeAndBankProfile;
-}): string {
-  const { filename, port, area, input, pdaResult, lang, officeProfile } = params;
+  rubroTitles?: Partial<Record<'port' | 'crew' | 'husbandry' | 'agency', string>>;
+}): { filename: string; pdfBase64: string } {
+  const { filename, port, area, input, pdaResult, lang, officeProfile, rubroTitles } = params;
   const profile = officeProfile ?? DEFAULT_OFFICE_PROFILE;
   const isEs = lang === 'es';
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
@@ -447,22 +448,30 @@ export function exportPdaToPdf(params: {
   const agencyItems = pdaResult.lineItems.filter((i) => i.chargeSection === 'agency');
 
   if (portItems.length > 0) {
-    drawChargeSectionTable('Port Charges', portItems, pdaResult.portChargesTotalUsd);
+    drawChargeSectionTable(rubroTitles?.port || 'Port Charges', portItems, pdaResult.portChargesTotalUsd);
     y += 3.5;
   }
 
   if (crewItems.length > 0) {
-    drawChargeSectionTable('Crew Charges', crewItems, pdaResult.crewChargesTotalUsd);
+    drawChargeSectionTable(rubroTitles?.crew || 'Crew Charges', crewItems, pdaResult.crewChargesTotalUsd);
     y += 3.5;
   }
 
   if (husbandryItems.length > 0) {
-    drawChargeSectionTable('Husbandry Charges', husbandryItems, pdaResult.husbandryChargesTotalUsd);
+    drawChargeSectionTable(
+      rubroTitles?.husbandry || 'Husbandry Charges',
+      husbandryItems,
+      pdaResult.husbandryChargesTotalUsd
+    );
     y += 3.5;
   }
 
   if (agencyItems.length > 0) {
-    drawChargeSectionTable('Agency Charges', agencyItems, pdaResult.agencyChargesTotalUsd);
+    drawChargeSectionTable(
+      rubroTitles?.agency || 'Agency Charges',
+      agencyItems,
+      pdaResult.agencyChargesTotalUsd
+    );
     y += 3.5;
   }
 
@@ -572,8 +581,24 @@ export function exportPdaToPdf(params: {
   const billLines = doc.splitTextToSize(profile.billingNoteText, contentWidth) as string[];
   doc.text(billLines, margin, y);
 
+  const dataUri = doc.output('datauristring');
+  const pdfBase64 = dataUri.includes(',') ? dataUri.split(',')[1] : '';
   doc.save(savedFilename);
-  return savedFilename;
+  return { filename: savedFilename, pdfBase64 };
+}
+
+export function exportPdaToPdf(params: {
+  filename: string;
+  port: PortProfile;
+  area?: PortArea;
+  input: PdaInput;
+  pdaResult: PdaResult;
+  lang: Language;
+  sheetSourceUrl?: string;
+  officeProfile?: PdaOfficeAndBankProfile;
+  rubroTitles?: Partial<Record<'port' | 'crew' | 'husbandry' | 'agency', string>>;
+}): string {
+  return exportPdaToPdfWithArtifact(params).filename;
 }
 
 export function exportLineupToPdf(params: {
@@ -942,3 +967,442 @@ export function exportAllProductsCatalogToPdf(params: {
   doc.save(saved);
   return saved;
 }
+
+export function exportSofToPdf(params: {
+  record: import('../types/port').PortCallSofRecord;
+  port: PortProfile;
+  lang: Language;
+}): string {
+  const { record, port, lang } = params;
+  const isEs = lang === 'es';
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
+  const margin = 14;
+  const contentWidth = pageWidth - margin * 2;
+
+  // Header band
+  doc.setFillColor(4, 36, 71);
+  doc.rect(0, 0, pageWidth, 28, 'F');
+  doc.setTextColor(255, 255, 255);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(14);
+  doc.text('STATEMENT OF FACTS (SOF)', margin, 11.5);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.5);
+  doc.setTextColor(186, 214, 245);
+  doc.text(
+    `${port.name} (${port.unLocode}) · ${port.authority} · ${formatFriendlyDate()}`,
+    margin,
+    18
+  );
+  doc.text(
+    `${isEs ? 'Buque' : 'Vessel'}: ${record.vesselName} (IMO ${record.imo || 'N/A'})`,
+    margin,
+    23.5
+  );
+  drawInchcapeHeaderBrand(doc, pageWidth - margin, 4.5, 0.9);
+
+  let y = 34;
+
+  // Vessel particulars box
+  doc.setFillColor(248, 250, 252);
+  doc.setDrawColor(226, 232, 240);
+  doc.roundedRect(margin, y, contentWidth, 21, 1.5, 1.5, 'FD');
+
+  doc.setFontSize(8);
+  doc.setTextColor(71, 85, 105);
+  doc.setFont('helvetica', 'bold');
+  doc.text(isEs ? 'BUQUE / IMO:' : 'VESSEL / IMO:', margin + 3, y + 5.5);
+  doc.text(isEs ? 'TERMINAL:' : 'TERMINAL:', margin + 96, y + 5.5);
+  doc.text(isEs ? 'OPERACIÓN:' : 'OPERATION:', margin + 3, y + 11.5);
+  doc.text(isEs ? 'CARGA / TON.:' : 'CARGO / QTY:', margin + 96, y + 11.5);
+  doc.text(isEs ? 'CAPITÁN:' : 'MASTER:', margin + 3, y + 17.5);
+  doc.text(isEs ? 'ACTUALIZADO:' : 'UPDATED:', margin + 96, y + 17.5);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setTextColor(15, 23, 42);
+  doc.text(`${record.vesselName} / ${record.imo || 'N/A'}`, margin + 29, y + 5.5);
+  doc.text((record.terminalName || 'N/A').slice(0, 42), margin + 119, y + 5.5);
+  doc.text(record.operationType, margin + 29, y + 11.5);
+  doc.text(
+    `${record.cargo.slice(0, 22)} · ${record.cargoQtyMt.toLocaleString('en-US')} MT`,
+    margin + 119,
+    y + 11.5
+  );
+  doc.text(record.masterName || 'N/A', margin + 29, y + 17.5);
+  doc.text(record.updatedAt, margin + 119, y + 17.5);
+
+  y += 27;
+
+  // Table header
+  const colX = [margin, margin + 78, margin + 116, margin + 136];
+  doc.setFillColor(241, 245, 249);
+  doc.setDrawColor(203, 213, 225);
+  doc.rect(margin, y, contentWidth, 7.5, 'FD');
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.6);
+  doc.setTextColor(30, 41, 59);
+  doc.text(isEs ? 'HITO OPERATIVO' : 'OPERATIONAL MILESTONE', colX[0] + 2, y + 5);
+  doc.text(isEs ? 'FECHA / HORA' : 'DATE / TIME', colX[1] + 2, y + 5);
+  doc.text(isEs ? 'ESTATUS' : 'STATUS', colX[2] + 2, y + 5);
+  doc.text(isEs ? 'OBSERVACIONES' : 'REMARKS', colX[3] + 2, y + 5);
+  y += 7.5;
+
+  record.milestones.forEach((m, idx) => {
+    const labelText = isEs ? m.labelEs : m.labelEn;
+    const labelLines = doc.splitTextToSize(labelText, 73) as string[];
+    const remarkLines = doc.splitTextToSize(m.remarks || '—', contentWidth - 138) as string[];
+    const rowH = Math.max(8, Math.max(labelLines.length, remarkLines.length) * 3.8 + 3.5);
+
+    if (y + rowH > pageHeight - 32) {
+      doc.addPage();
+      y = 18;
+    }
+
+    if (idx % 2 === 1) {
+      doc.setFillColor(250, 251, 252);
+      doc.rect(margin, y, contentWidth, rowH, 'F');
+    }
+    doc.setDrawColor(226, 232, 240);
+    doc.line(margin, y + rowH, margin + contentWidth, y + rowH);
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.8);
+    doc.setTextColor(15, 23, 42);
+    doc.text(labelLines, colX[0] + 2, y + 4.8);
+
+    doc.setFont('courier', 'normal');
+    doc.setFontSize(7.6);
+    doc.setTextColor(51, 65, 85);
+    doc.text(m.timestamp || '—', colX[1] + 2, y + 4.8);
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.2);
+    if (m.completed) {
+      doc.setTextColor(21, 128, 61);
+      doc.text(isEs ? 'OK' : 'DONE', colX[2] + 2, y + 4.8);
+    } else {
+      doc.setTextColor(100, 116, 139);
+      doc.text(isEs ? 'PEND.' : 'PEND.', colX[2] + 2, y + 4.8);
+    }
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.5);
+    doc.setTextColor(71, 85, 105);
+    doc.text(remarkLines, colX[3] + 2, y + 4.8);
+
+    y += rowH;
+  });
+
+  // Signatures block
+  const sigY = Math.min(pageHeight - 24, y + 18);
+  doc.setDrawColor(148, 163, 184);
+  doc.line(margin, sigY, margin + 74, sigY);
+  doc.line(pageWidth - margin - 74, sigY, pageWidth - margin, sigY);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8);
+  doc.setTextColor(15, 23, 42);
+  doc.text('Master / Chief Officer', margin, sigY + 4.5);
+  doc.text('Inchcape Shipping Services Mexico', pageWidth - margin - 74, sigY + 4.5);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.3);
+  doc.setTextColor(100, 116, 139);
+  doc.text(record.vesselName, margin, sigY + 8.5);
+  doc.text(`Port Agency · ${port.name}`, pageWidth - margin - 74, sigY + 8.5);
+
+  const saved = sanitizePdfFilename(
+    `SOF_${port.shortCode}_${record.vesselName}`,
+    `SOF_${port.shortCode}`
+  );
+  doc.save(saved);
+  return saved;
+}
+
+export function exportExecutivePortDossierPdf(params: {
+  port: PortProfile;
+  areas: PortArea[];
+  terminals: import('../types/port').Terminal[];
+  supplement: import('../types/port').PortOperationalSupplement;
+  airportMap?: import('../data/portAirportRoutes').PortAirportMapProfile;
+  lineup: VesselLineupEntry[];
+  directory: import('../types/port').DirectoryEntry[];
+  weather?: import('../types/port').WeatherStatus;
+  lang: Language;
+}): string {
+  const { port, areas, terminals, supplement, airportMap, lineup, directory, weather, lang } = params;
+  const isEs = lang === 'es';
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
+  const margin = 14;
+  const contentWidth = pageWidth - margin * 2;
+
+  const ensureSpace = (neededMm: number, currentY: number): number => {
+    if (currentY + neededMm > pageHeight - 16) {
+      doc.addPage();
+      doc.setFillColor(4, 36, 71);
+      doc.rect(0, 0, pageWidth, 12, 'F');
+      doc.setTextColor(255, 255, 255);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8);
+      doc.text(
+        `INCHCAPE PORT DOSSIER · ${port.name.toUpperCase()} (${port.unLocode})`,
+        margin,
+        7.8
+      );
+      return 18;
+    }
+    return currentY;
+  };
+
+  const drawSectionTitle = (title: string, currentY: number): number => {
+    const y = ensureSpace(14, currentY);
+    doc.setFillColor(241, 245, 249);
+    doc.rect(margin, y, contentWidth, 7, 'F');
+    doc.setDrawColor(4, 36, 71);
+    doc.line(margin, y + 7, margin + contentWidth, y + 7);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9.2);
+    doc.setTextColor(4, 36, 71);
+    doc.text(title, margin + 2.5, y + 4.9);
+    return y + 10.5;
+  };
+
+  // Cover Header
+  doc.setFillColor(4, 36, 71);
+  doc.rect(0, 0, pageWidth, 38, 'F');
+  drawSmallMexicoFlagBadge(doc, margin, 7);
+  doc.setTextColor(147, 197, 253);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8);
+  doc.text(
+    isEs ? 'DOSSIER EJECUTIVO DE PUERTO · MÉXICO' : 'EXECUTIVE PORT DOSSIER · MEXICO',
+    margin + 15,
+    12.3
+  );
+  doc.setTextColor(255, 255, 255);
+  doc.setFontSize(17);
+  doc.text(`${port.name}`, margin, 22.5);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.5);
+  doc.setTextColor(203, 213, 225);
+  doc.text(
+    `UN/LOCODE ${port.unLocode} · ${port.coordinates} · ${port.authority} · ${formatFriendlyDate()}`,
+    margin,
+    29
+  );
+  doc.text(`VHF: ${port.vhfChannel} · TZ: ${port.timezone}`, margin, 34);
+  drawInchcapeHeaderBrand(doc, pageWidth - margin, 8, 1.0);
+
+  let y = 44;
+
+  // 01. Executive Summary & Key Specs
+  const portAreas = areas.filter((a) => a.portId === port.id);
+  const portTerminals = terminals.filter((t) => t.portId === port.id);
+  const totalBerths = portTerminals.reduce((acc, t) => acc + t.berths.length, 0);
+  const maxDraft =
+    portAreas.length > 0 ? Math.max(...portAreas.map((a) => a.operationalDraftM)) : 0;
+  const activeLineup = lineup.filter(
+    (l) => l.portId === port.id && l.status !== 'CANCELLED' && l.status !== 'SAILED'
+  );
+  const primaryAirport = airportMap?.airports[0];
+
+  y = drawSectionTitle(
+    isEs ? '01. RESUMEN EJECUTIVO Y PARÁMETROS GENERALES' : '01. EXECUTIVE SUMMARY & GENERAL PARTICULARS',
+    y
+  );
+
+  const overviewLines = doc.splitTextToSize(
+    isEs ? port.overview : port.overviewEn,
+    contentWidth
+  ) as string[];
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.3);
+  doc.setTextColor(38, 38, 42);
+  doc.text(overviewLines, margin, y);
+  y += overviewLines.length * 3.8 + 4;
+
+  const kpis = [
+    [isEs ? 'Calado Máx. Ref.' : 'Max Draft Ref.', `${maxDraft.toFixed(2)} m`],
+    [isEs ? 'Terminales / Muelles' : 'Terminals / Berths', `${portTerminals.length} / ${totalBerths}`],
+    [isEs ? 'Estatus Actual' : 'Current Status', weather?.portStatus ?? 'Operativo'],
+    [
+      isEs
+        ? `Aeropuerto (${airportMap?.asipona.shortLabelEs ?? 'ASIPONA'})`
+        : `Airport (${airportMap?.asipona.shortLabelEn ?? 'ASIPONA'})`,
+      primaryAirport
+        ? `${primaryAirport.iata} · ${primaryAirport.fromAsipona.distanceKm} km (${primaryAirport.fromAsipona.driveMinutes}m)`
+        : `${supplement.intermodal.airports[0]?.iata ?? '—'} · ${supplement.intermodal.airports[0]?.distanceKm ?? 0} km`,
+    ],
+    [
+      isEs
+        ? `Aeropuerto (${airportMap?.pemex.shortLabelEs ?? 'PEMEX'})`
+        : `Airport (${airportMap?.pemex.shortLabelEn ?? 'PEMEX'})`,
+      primaryAirport
+        ? `${primaryAirport.iata} · ${primaryAirport.fromPemex.distanceKm} km (${primaryAirport.fromPemex.driveMinutes}m)`
+        : '—',
+    ],
+    [isEs ? 'Buques Line-Up Activo' : 'Active Line-Up Vessels', `${activeLineup.length}`],
+  ];
+
+  const cellW = contentWidth / 3;
+  kpis.forEach((kpi, idx) => {
+    const col = idx % 3;
+    const row = Math.floor(idx / 3);
+    const bx = margin + col * cellW;
+    const by = y + row * 12;
+    doc.setFillColor(248, 250, 252);
+    doc.setDrawColor(226, 232, 240);
+    doc.rect(bx, by, cellW - 1.5, 10.5, 'FD');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(6.8);
+    doc.setTextColor(100, 116, 139);
+    doc.text(kpi[0].toUpperCase().slice(0, 30), bx + 2.5, by + 4);
+    doc.setFontSize(8.3);
+    doc.setTextColor(15, 23, 42);
+    doc.text(kpi[1].slice(0, 28), bx + 2.5, by + 8.6);
+  });
+  y += 28;
+
+  // 02. Channels & Enclosures
+  y = drawSectionTitle(
+    isEs ? '02. RECINTOS, CANALES Y ZONAS DE FONDEO' : '02. ENCLOSURES, CHANNELS & ANCHORAGES',
+    y
+  );
+  portAreas.forEach((area) => {
+    y = ensureSpace(10, y);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.2);
+    doc.setTextColor(4, 36, 71);
+    doc.text(
+      `${area.name} — ${isEs ? 'Calado' : 'Draft'}: ${area.operationalDraftM} m · ${
+        isEs ? 'Canal' : 'Channel'
+      }: ${area.channelDepthM} m · ${isEs ? 'Ciaboga' : 'Turning Basin'}: ${area.turningBasinM} m`,
+      margin,
+      y
+    );
+    y += 4.2;
+    const descLines = doc.splitTextToSize(
+      isEs ? area.summary : area.summaryEn,
+      contentWidth
+    ) as string[];
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.6);
+    doc.setTextColor(71, 85, 105);
+    doc.text(descLines, margin, y);
+    y += descLines.length * 3.5 + 2.5;
+  });
+
+  // 03. Terminals & Berths Matrix
+  y = drawSectionTitle(
+    isEs ? '03. TERMINALES, MUELLES Y PRODUCTOS' : '03. TERMINALS, BERTHS & COMMODITIES',
+    y
+  );
+  portTerminals.slice(0, 18).forEach((term) => {
+    const berthSummary = term.berths
+      .map((b) => `${b.name} (${b.maxDraftM}m / LOA ${b.maxLoaM}m)`)
+      .join(' · ');
+    const lineText = `${(term.cargoGroups ?? []).slice(0, 4).join(', ')} | ${berthSummary}`;
+    const wrapped = doc.splitTextToSize(lineText, contentWidth - 2) as string[];
+    y = ensureSpace(wrapped.length * 3.5 + 7, y);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8);
+    doc.setTextColor(15, 23, 42);
+    doc.text(`${term.name} (${term.operator})`, margin, y);
+    y += 3.8;
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.4);
+    doc.setTextColor(71, 85, 105);
+    doc.text(wrapped, margin + 1, y);
+    y += wrapped.length * 3.4 + 2.2;
+  });
+
+  // 04. Airports (ASIPONA & PEMEX), Medevac, Intermodal & Fuel/Bunkering Service
+  y = drawSectionTitle(
+    isEs
+      ? '04. AEROPUERTOS (ASIPONA / PEMEX), MEDEVAC, INTERMODAL Y COMBUSTIBLE'
+      : '04. AIRPORTS (ASIPONA / PEMEX), MEDEVAC, INTERMODAL & BUNKERING',
+    y
+  );
+
+  const airportSummaryText = airportMap
+    ? airportMap.airports
+        .map(
+          (a) =>
+            `${a.iata} ${a.name} — ${airportMap.asipona.shortLabelEs}: ${a.fromAsipona.distanceKm} km (${a.fromAsipona.driveMinutes} min) | ${airportMap.pemex.shortLabelEs}: ${a.fromPemex.distanceKm} km (${a.fromPemex.driveMinutes} min)`
+        )
+        .join(' · ')
+    : supplement.intermodal.airports
+        .map((a) => `${a.iata} ${a.name} (${a.distanceKm} km / ${a.driveMinutes} min)`)
+        .join(' · ');
+
+  const infoBlocks: [string, string][] = [
+    [
+      isEs ? 'Aeropuertos y Distancias (ASIPONA vs PEMEX)' : 'Airports & Distances (ASIPONA vs PEMEX)',
+      `${airportSummaryText} | Medevac: ${supplement.intermodal.hospitals
+        .map((h) => `${h.name} (${h.emergencyPhone})`)
+        .join(' · ')}`,
+    ],
+    [
+      isEs ? 'Ferrocarril y Carreteras' : 'Rail & Highways',
+      `${supplement.intermodal.railOperators
+        .map((r) => `${r.operator}: ${isEs ? r.corridorsEs : r.corridorsEn}`)
+        .join(' · ')} | ${supplement.intermodal.highwayCorridors
+        .map((h) => `${h.route} (${isEs ? h.destinationsEs : h.destinationsEn})`)
+        .join('; ')}`,
+    ],
+    [
+      isEs ? 'Servicio de Combustible (Bunkering) y MARPOL' : 'Fuel Supply (Bunkering) & MARPOL',
+      `${isEs ? 'Grados' : 'Grades'}: ${supplement.bunkeringMarpol.fuelGrades.join(', ')} (${supplement.bunkeringMarpol.bunkerMethods.join('/')}). ${
+        isEs ? supplement.bunkeringMarpol.bunkerNotesEs : supplement.bunkeringMarpol.bunkerNotesEn
+      }`,
+    ],
+  ];
+
+  infoBlocks.forEach(([title, body]) => {
+    const lines = doc.splitTextToSize(body, contentWidth - 4) as string[];
+    y = ensureSpace(lines.length * 3.6 + 8, y);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.9);
+    doc.setTextColor(4, 36, 71);
+    doc.text(title, margin, y);
+    y += 3.8;
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.5);
+    doc.setTextColor(51, 65, 85);
+    doc.text(lines, margin + 1, y);
+    y += lines.length * 3.5 + 2.5;
+  });
+
+  // 05. Key ISS Contacts
+  const keyContacts = directory
+    .filter((d) => d.portId === port.id || d.portId === 'ALL' || d.category === 'ISS' || d.category === 'Subagentes')
+    .slice(0, 8);
+  if (keyContacts.length > 0) {
+    y = drawSectionTitle(
+      isEs ? '05. CONTACTOS CLAVE Y AGENCIA ISS' : '05. KEY CONTACTS & ISS PORT AGENCY',
+      y
+    );
+    keyContacts.forEach((c) => {
+      y = ensureSpace(5.5, y);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(7.5);
+      doc.setTextColor(15, 23, 42);
+      doc.text(`${c.contactName} (${c.organization})`, margin, y);
+      doc.setFont('helvetica', 'normal');
+      doc.setTextColor(71, 85, 105);
+      doc.text(`${c.phone} · ${c.email}`.slice(0, 58), margin + 88, y);
+      y += 4.6;
+    });
+  }
+
+  const saved = sanitizePdfFilename(
+    `ISS_Port_Dossier_${port.shortCode}_${port.unLocode}`,
+    `ISS_Port_Dossier_${port.shortCode}`
+  );
+  doc.save(saved);
+  return saved;
+}
+
+

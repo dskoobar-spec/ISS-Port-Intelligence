@@ -156,6 +156,36 @@ export function TerminalsShowcase({
                       {lang === 'es' ? terminal.shortDesc : terminal.shortDescEn}
                     </p>
 
+                    {terminal.commercialProfile?.strategicRole && (
+                      <p className="mt-2.5 text-[12.5px] leading-relaxed text-[#1d1d1f]/85 bg-[#f5f5f7] rounded-lg px-3 py-2 border border-[#e5e5ea] line-clamp-3">
+                        {lang === 'es'
+                          ? terminal.commercialProfile.strategicRole
+                          : terminal.commercialProfile.strategicRoleEn ??
+                            terminal.commercialProfile.strategicRole}
+                      </p>
+                    )}
+
+                    {terminal.commercialProfile?.commercialKPIs &&
+                      terminal.commercialProfile.commercialKPIs.length > 0 && (
+                        <div className="mt-2.5 grid grid-cols-3 gap-1.5">
+                          {terminal.commercialProfile.commercialKPIs
+                            .slice(0, 3)
+                            .map((kpi, kpiIdx) => (
+                              <div
+                                key={`${terminal.id}-kpi-${kpiIdx}`}
+                                className="rounded-md bg-[#f5f5f7] px-2 py-1.5 border border-[#e5e5ea]"
+                              >
+                                <div className="text-[10px] text-[#6e6e73] truncate">
+                                  {lang === 'es' ? kpi.label : kpi.labelEn}
+                                </div>
+                                <div className="font-mono text-[11px] font-semibold text-[#042447] truncate tabular-nums">
+                                  {kpi.value}
+                                </div>
+                              </div>
+                            ))}
+                        </div>
+                      )}
+
                     {(terminal.commercialProfile || terminal.storageSummary) && (
                       <div className="mt-3 pt-2.5 border-t border-[#f0f0f3] text-[12px] text-[#6e6e73] leading-snug space-y-1">
                         {terminal.commercialProfile && (

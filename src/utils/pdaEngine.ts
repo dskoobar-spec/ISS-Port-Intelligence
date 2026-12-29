@@ -306,30 +306,9 @@ export function calculatePda(input: PdaInput, tariffs: TariffItem[]): PdaResult 
 
   const effectiveDays = Math.max(0.5, round2(computedHours / 24));
 
-  const applicableTariffs = tariffs.filter((item) => {
-    if (!item.active) return false;
-    if (excludedSet.has(item.id)) return false;
-    if (item.portId !== input.portId) return false;
-    if (item.areaId !== 'ALL' && item.areaId !== input.areaId) return false;
-    if (
-      input.vesselType &&
-      item.applicableVesselTypes &&
-      item.applicableVesselTypes !== 'ALL' &&
-      item.applicableVesselTypes.length > 0 &&
-      !item.applicableVesselTypes.includes(input.vesselType)
-    ) {
-      return false;
-    }
-    if (
-      input.purpose &&
-      item.applicablePurposes &&
-      item.applicablePurposes !== 'ALL' &&
-      item.applicablePurposes.length > 0 &&
-      !item.applicablePurposes.includes(input.purpose)
-    ) {
-      return false;
-    }
-    return true;
+  const applicableTariffs = filterApplicableTariffs(tariffs, input, {
+    parentTerminalId: input.parentTerminalId,
+    parentTerminalName: input.parentTerminalName,
   });
 
   const lineItems: PdaLineItem[] = applicableTariffs
@@ -640,6 +619,117 @@ export function normalizeSearchText(value: string): string {
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
     .trim();
+}
+
+export function matchesTariffTerminal(
+  tariff: TariffItem,
+  inputTerminalId?: string,
+  inputTerminalName?: string,
+  parentTerminalId?: string,
+  parentTerminalName?: string
+): boolean {
+  const rawTarId = (tariff.terminalId ?? '').trim();
+  const rawTarName = (tariff.terminalName ?? '').trim();
+  const normTarId = normalizeSearchText(rawTarId);
+  const normTarName = normalizeSearchText(rawTarName);
+
+  if (
+    (!normTarId && !normTarName) ||
+    normTarId === 'all' ||
+    normTarId === 'todas' ||
+    normTarId === 'todos' ||
+    normTarName === 'all' ||
+    normTarName === 'todas'
+  ) {
+    return true;
+  }
+
+  const rawInId = (inputTerminalId ?? '').trim();
+  const rawInName = (inputTerminalName ?? '').trim();
+  const normInId = normalizeSearchText(rawInId);
+  const normInName = normalizeSearchText(rawInName);
+
+  if (
+    (!normInId && !normInName) ||
+    normInId === 'all' ||
+    normInId === 'todas'
+  ) {
+    return true;
+  }
+
+  const normParentId = normalizeSearchText(parentTerminalId ?? '');
+  const normParentName = normalizeSearchText(parentTerminalName ?? '');
+
+  const candidateIds = [normInId, normParentId].filter(Boolean);
+  const candidateNames = [normInName, normParentName].filter(Boolean);
+
+  if (normTarId && candidateIds.includes(normTarId)) {
+    return true;
+  }
+
+  const textMatches = (a: string, b: string) =>
+    a === b || (a.length >= 3 && b.length >= 3 && (a.includes(b) || b.includes(a)));
+
+  if (normTarName && candidateNames.some((cn) => textMatches(cn, normTarName))) {
+    return true;
+  }
+
+  if (normTarId && candidateNames.some((cn) => textMatches(cn, normTarId))) {
+    return true;
+  }
+
+  return false;
+}
+
+export function filterApplicableTariffs(
+  tariffs: TariffItem[],
+  input: PdaInput,
+  options?: {
+    ignoreExclusions?: boolean;
+    parentTerminalId?: string;
+    parentTerminalName?: string;
+  }
+): TariffItem[] {
+  const excludedSet = options?.ignoreExclusions
+    ? new Set<string>()
+    : new Set(input.excludedTariffIds ?? []);
+
+  return tariffs.filter((item) => {
+    if (!item.active) return false;
+    if (excludedSet.has(item.id)) return false;
+    if (item.portId !== input.portId) return false;
+    if (item.areaId !== 'ALL' && item.areaId !== input.areaId) return false;
+    if (
+      !matchesTariffTerminal(
+        item,
+        input.terminalId,
+        input.terminalName,
+        options?.parentTerminalId ?? input.parentTerminalId,
+        options?.parentTerminalName ?? input.parentTerminalName
+      )
+    ) {
+      return false;
+    }
+    if (
+      input.vesselType &&
+      item.applicableVesselTypes &&
+      item.applicableVesselTypes !== 'ALL' &&
+      item.applicableVesselTypes.length > 0 &&
+      !item.applicableVesselTypes.includes(input.vesselType)
+    ) {
+      return false;
+    }
+    if (
+      input.purpose &&
+      item.applicablePurposes &&
+      item.applicablePurposes !== 'ALL' &&
+      item.applicablePurposes.length > 0 &&
+      !item.applicablePurposes.includes(input.purpose)
+    ) {
+      return false;
+    }
+    return true;
+  });
 }
 
 const CARGO_SEMANTIC_GROUPS: Array<{ categories: string[]; members: string[] }> = [

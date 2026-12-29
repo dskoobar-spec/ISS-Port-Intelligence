@@ -10,6 +10,7 @@ import type {
   PortProfile,
   TariffItem,
   TariffUnit,
+  Terminal,
 } from '../types/port';
 
 export interface NormalizedSheetTarget {
@@ -127,7 +128,7 @@ export function parseDelimitedTable(text: string): string[][] {
       continue;
     }
 
-    if (ch === '"') {
+    if (ch === '"' && field.length === 0) {
       inQuotes = true;
     } else if (ch === delimiter) {
       row.push(field.trim());
@@ -409,10 +410,59 @@ export interface TariffParseResult {
   skippedRows: number;
 }
 
+function normalizeTermText(val: string): string {
+  return val
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
+function resolveTerminalRef(
+  rawTerminal: string,
+  portId: string,
+  terminals?: Terminal[]
+): { terminalId?: string; terminalName?: string } {
+  const clean = rawTerminal.trim();
+  if (!clean) {
+    return { terminalId: 'ALL', terminalName: undefined };
+  }
+  const norm = normalizeTermText(clean);
+  if (norm === 'all' || norm === 'todas' || norm === 'todos') {
+    return { terminalId: 'ALL', terminalName: undefined };
+  }
+  const portTerms = (terminals ?? []).filter((t) => t.portId === portId);
+  for (const t of portTerms) {
+    if (
+      normalizeTermText(t.id) === norm ||
+      normalizeTermText(t.name) === norm ||
+      (t.nameEn && normalizeTermText(t.nameEn) === norm)
+    ) {
+      return { terminalId: t.id, terminalName: t.name };
+    }
+    for (const c of t.concessionaires ?? []) {
+      if (
+        normalizeTermText(c.id) === norm ||
+        normalizeTermText(c.name) === norm ||
+        normalizeTermText(c.name).includes(norm)
+      ) {
+        return { terminalId: c.id, terminalName: c.name };
+      }
+    }
+  }
+  for (const t of portTerms) {
+    if (normalizeTermText(t.name).includes(norm) || norm.includes(normalizeTermText(t.name))) {
+      return { terminalId: t.id, terminalName: t.name };
+    }
+  }
+  return { terminalId: clean, terminalName: clean };
+}
+
 export function parseTariffRowsFromCsvOrJson(
   rawText: string,
   defaultPortId: string,
-  ports?: PortProfile[]
+  ports?: PortProfile[],
+  terminals?: Terminal[]
 ): TariffParseResult {
   const trimmed = rawText.replace(/^\uFEFF/, '').trim();
   if (!trimmed) {
@@ -545,8 +595,13 @@ export function parseTariffRowsFromCsvOrJson(
       ports
     );
     const areaId = resolveAreaId(
-      pickField(rec, ['areaid', 'area_id', 'area', 'recinto', 'terminal', 'enclosure']),
+      pickField(rec, ['areaid', 'area_id', 'area', 'recinto', 'enclosure']),
       portId
+    );
+    const terminalRef = resolveTerminalRef(
+      pickField(rec, ['terminal', 'terminalid', 'terminal_id', 'terminalname', 'terminal_name']),
+      portId,
+      terminals
     );
     const effectiveFrom =
       pickField(rec, ['effectivefrom', 'effective_from', 'vigencia', 'fecha']) || today;
@@ -596,6 +651,8 @@ export function parseTariffRowsFromCsvOrJson(
       id: `tar-sheet-${portId}-${index + 1}-${Date.now().toString(36)}`,
       portId,
       areaId,
+      terminalId: terminalRef.terminalId,
+      terminalName: terminalRef.terminalName,
       code,
       concept,
       conceptEn,

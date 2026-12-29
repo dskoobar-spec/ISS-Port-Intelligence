@@ -15,6 +15,7 @@ interface HeroSectionProps {
   allowedSections?: ShareSectionKey[];
   onSelectPort: (portId: string) => void;
   onOpenPreArrivalGenerator?: () => void;
+  onExportExecutiveDossier?: () => void;
 }
 
 const REGION_ORDER: PortRegion[] = [
@@ -36,6 +37,7 @@ export function HeroSection({
   allowedSections,
   onSelectPort,
   onOpenPreArrivalGenerator,
+  onExportExecutiveDossier,
 }: HeroSectionProps) {
   const [imgError, setImgError] = useState(false);
 
@@ -212,8 +214,25 @@ export function HeroSection({
             </div>
           )}
 
-          <div className="flex items-center gap-4 text-[12.5px] text-[#6e6e73]">
+          <div className="flex flex-wrap items-center gap-4 text-[12.5px] text-[#6e6e73]">
             <span>{port.authority}</span>
+            {canShow('port_intelligence_suite') && (
+              <a
+                href="#port-suite"
+                className="font-medium text-[#0066cc] hover:underline whitespace-nowrap"
+              >
+                {lang === 'es' ? 'Suite Operativa' : 'Operational Suite'}
+              </a>
+            )}
+            {onExportExecutiveDossier && !isExclusiveMode && (
+              <button
+                type="button"
+                onClick={onExportExecutiveDossier}
+                className="font-semibold text-[#042447] hover:underline whitespace-nowrap"
+              >
+                {lang === 'es' ? 'Dossier Ejecutivo PDF' : 'Executive Dossier PDF'}
+              </button>
+            )}
             {canShow('authorities') && (
               <a
                 href="#authorities-crew"

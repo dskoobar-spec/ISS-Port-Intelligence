@@ -125,6 +125,215 @@ export interface ConcessionaireTerminal {
   procedures?: string[];
   proceduresEn?: string[];
   auditSource?: string;
+  // Strategic & Commercial Subterminal Intelligence
+  strategicRole?: string;
+  strategicRoleEn?: string;
+  commercialServices?: string[];
+  commercialServicesEn?: string[];
+  hinterlandAndClients?: string;
+  hinterlandAndClientsEn?: string;
+  contractAndTariffNotes?: string;
+  contractAndTariffNotesEn?: string;
+  competitiveAdvantages?: string[];
+  competitiveAdvantagesEn?: string[];
+  vesselNominationNotes?: string;
+  vesselNominationNotesEn?: string;
+  executiveDossier?: ExecutiveTerminalDossier;
+}
+
+export interface DossierKeyValue {
+  label: string;
+  labelEn?: string;
+  value: string;
+  valueEn?: string;
+}
+
+export interface DossierChainSolution {
+  actor: string;
+  actorEn?: string;
+  solution: string;
+  solutionEn?: string;
+}
+
+export interface DossierCapacityRow {
+  component: string;
+  componentEn?: string;
+  specification: string;
+  specificationEn?: string;
+  advantage: string;
+  advantageEn?: string;
+}
+
+export interface DossierPerimeterRow {
+  parameter: string;
+  parameterEn?: string;
+  evidence: string;
+  evidenceEn?: string;
+  sourceStatus: string;
+  sourceStatusEn?: string;
+}
+
+export interface DossierFlowPhase {
+  phase: string;
+  phaseEn?: string;
+  description: string;
+  descriptionEn?: string;
+  control: string;
+  controlEn?: string;
+}
+
+export interface DossierTransferMethod {
+  title: string;
+  titleEn?: string;
+  detail: string;
+  detailEn?: string;
+}
+
+export interface DossierEquipmentRow {
+  system: string;
+  systemEn?: string;
+  specs: string;
+  specsEn?: string;
+  functionDesc: string;
+  functionDescEn?: string;
+  ownership: string;
+  ownershipEn?: string;
+}
+
+export interface DossierProductSeparation {
+  documented: string;
+  documentedEn?: string;
+  declaredCategory: string;
+  declaredCategoryEn?: string;
+  unverifiedPortProducts?: string;
+  unverifiedPortProductsEn?: string;
+}
+
+export interface DossierProductFicha {
+  name: string;
+  nameEn?: string;
+  identityAndDescription: string;
+  identityAndDescriptionEn?: string;
+  maritimeAndLandHandling: string;
+  maritimeAndLandHandlingEn?: string;
+  qualityRestrictionsAndRisks: string;
+  qualityRestrictionsAndRisksEn?: string;
+  regulatoryBacking?: string;
+  regulatoryBackingEn?: string;
+}
+
+export interface DossierOperationalRate {
+  product: string;
+  productEn?: string;
+  densityOrStowage: string;
+  densityOrStowageEn?: string;
+  rateRange: string;
+  rateRangeEn?: string;
+  dailyReference: string;
+  dailyReferenceEn?: string;
+  determinants: string;
+  determinantsEn?: string;
+}
+
+export interface DossierScheduleRow {
+  concept: string;
+  conceptEn?: string;
+  regime: string;
+  regimeEn?: string;
+}
+
+export interface DossierPbipSecurity {
+  pbipLevel: string;
+  pbipLevelEn?: string;
+  accessAndInduction: string;
+  accessAndInductionEn?: string;
+  ppeAndControls: string;
+  ppeAndControlsEn?: string;
+  weatherRestrictions: string;
+  weatherRestrictionsEn?: string;
+  emergencyProcedures: string;
+  emergencyProceduresEn?: string;
+}
+
+export interface DossierTariffRow {
+  concept: string;
+  conceptEn?: string;
+  rate: string;
+  unitAndPayment: string;
+  unitAndPaymentEn?: string;
+}
+
+export interface DossierChecklistItem {
+  title: string;
+  titleEn?: string;
+  detail: string;
+  detailEn?: string;
+}
+
+export interface DossierStatusMatrixRow {
+  category: string;
+  categoryEn?: string;
+  status: string;
+  statusEn?: string;
+  summary: string;
+  summaryEn?: string;
+}
+
+export interface ExecutiveTerminalDossier {
+  documentBadge?: string;
+  documentBadgeEn?: string;
+  title?: string;
+  titleEn?: string;
+  subtitle: string;
+  subtitleEn?: string;
+  verifiedFromPdf?: boolean;
+  metadata: DossierKeyValue[];
+  executiveSummary: string;
+  executiveSummaryEn?: string;
+  verificationNotice?: string;
+  verificationNoticeEn?: string;
+  // Section 1: Perfil Comercial y Propuesta de Valor Naviera
+  portPositioning: string;
+  portPositioningEn?: string;
+  maritimeChainSolutions: DossierChainSolution[];
+  capacityAndSpecializations: DossierCapacityRow[];
+  // Section 2: Ubicación, Perímetro Operativo y Flujo de Mercancía
+  ownInfrastructure: string;
+  ownInfrastructureEn?: string;
+  sharedInfrastructure: string;
+  sharedInfrastructureEn?: string;
+  verifiedPerimeterTable?: DossierPerimeterRow[];
+  cargoFlowPhases: DossierFlowPhase[];
+  transferMethods?: DossierTransferMethod[];
+  equipmentTable: DossierEquipmentRow[];
+  // Section 3: Portafolio de Productos y Protocolos Técnicos de Manejo
+  productSeparationNote?: DossierProductSeparation;
+  productFichas: DossierProductFicha[];
+  // Section 4 & 5: Parámetros Náuticos, Muelles y Rendimientos Operativos
+  nauticalParameters: string;
+  nauticalParametersEn?: string;
+  nauticalHighlights?: string[];
+  nauticalHighlightsEn?: string[];
+  ratesIntro?: string;
+  ratesIntroEn?: string;
+  operationalRates: DossierOperationalRate[];
+  turnaroundOptimizationFactors: string[];
+  turnaroundOptimizationFactorsEn?: string[];
+  // Section 6: Horarios, Protección Marítima (PBIP/ISPS), Seguridad y Emergencias
+  schedules: DossierScheduleRow[];
+  pbipAndSecurity: DossierPbipSecurity;
+  // Section 7: Estructura Tarifaria Portuaria 2026, Guía para PDA y Checklist
+  tariffIntro?: string;
+  tariffIntroEn?: string;
+  portTariffs: DossierTariffRow[];
+  quotationChecklist: DossierChecklistItem[];
+  // Optional Extended Executive Research Sections (e.g., Audit Transparency & Sources)
+  issOpportunities?: string;
+  issOpportunitiesEn?: string;
+  statusMatrix?: DossierStatusMatrixRow[];
+  operatorQuestions?: string[];
+  operatorQuestionsEn?: string[];
+  bibliography?: string[];
 }
 
 export interface ProductTechnicalDossier {
@@ -203,6 +412,14 @@ export interface StorageSummary {
   warehousesBreakdownEn: string;
 }
 
+export interface TerminalCommercialKPI {
+  label: string;
+  labelEn: string;
+  value: string;
+  note?: string;
+  noteEn?: string;
+}
+
 export interface TerminalCommercialProfile {
   positioningHeadline: string;
   positioningHeadlineEn: string;
@@ -223,6 +440,20 @@ export interface TerminalCommercialProfile {
   operationalAdvantagesEn: string[];
   keyClientsOrTrades?: string[];
   certifications?: string[];
+  // Deep Strategic & Commercial Terminal Intelligence
+  strategicRole?: string;
+  strategicRoleEn?: string;
+  hinterlandCorridors?: string[];
+  hinterlandCorridorsEn?: string[];
+  valueAddedServices?: string[];
+  valueAddedServicesEn?: string[];
+  commercialKPIs?: TerminalCommercialKPI[];
+  tariffAndContractModel?: string;
+  tariffAndContractModelEn?: string;
+  expansionPipeline?: string;
+  expansionPipelineEn?: string;
+  bookingAndWindowProtocol?: string;
+  bookingAndWindowProtocolEn?: string;
 }
 
 export interface Terminal {
@@ -244,6 +475,7 @@ export interface Terminal {
   concessionaires?: ConcessionaireTerminal[];
   storageSummary?: StorageSummary;
   commercialProfile?: TerminalCommercialProfile;
+  executiveDossier?: ExecutiveTerminalDossier;
   procedures: string[];
   proceduresEn?: string[];
   restrictionsSummary: string;
@@ -317,6 +549,7 @@ export interface PortServiceItem {
   detailEn: string;
   available: boolean;
   documentLinks?: AuthorityFormatLink[];
+  driveFolderUrl?: string;
 }
 
 export interface StrategicHighlightItem {
@@ -350,7 +583,7 @@ export interface PortGeneralInfo {
   diagramRightSubEn?: string;
 }
 
-export type PdaVesselType =
+export type DefaultPdaVesselType =
   | 'Tanker / Chemical'
   | 'Crude / Aframax'
   | 'Gas Carrier (LPG/Ethane)'
@@ -360,7 +593,9 @@ export type PdaVesselType =
   | 'Rail Ferry'
   | 'Offshore';
 
-export type PdaPurpose =
+export type PdaVesselType = DefaultPdaVesselType | (string & {});
+
+export type DefaultPdaPurpose =
   | 'DISCHARGE'
   | 'LOAD'
   | 'LOAD & DISCHARGE'
@@ -369,7 +604,49 @@ export type PdaPurpose =
   | 'REPAIRS'
   | 'ANCHORAGE';
 
+export type PdaPurpose = DefaultPdaPurpose | (string & {});
+
 export type PdaChargeSection = 'port' | 'crew' | 'husbandry' | 'agency';
+
+export interface PdaRubroMeta {
+  key: PdaChargeSection;
+  title: string;
+  subtitleEs: string;
+  subtitleEn: string;
+}
+
+export interface PdaCatalogConfig {
+  vesselTypes: string[];
+  purposes: string[];
+  rubros: PdaRubroMeta[];
+}
+
+export interface PdaHistorySheetConfig {
+  sheetUrl: string;
+  lastSyncedAt?: string;
+  lastRowCount?: number;
+  autoSyncOnSave?: boolean;
+}
+
+export interface OpsRateRule {
+  id: string;
+  portId: string;
+  terminalId?: string;
+  terminalName?: string;
+  product: string;
+  vesselType?: PdaVesselType | 'ALL';
+  opsRateMtHr: number;
+  unit?: string;
+  notes?: string;
+  active: boolean;
+}
+
+export interface RateSheetSyncConfig {
+  sheetUrl: string;
+  lastSyncedAt?: string;
+  lastRowCount?: number;
+  sourceMode: 'manual_seed' | 'google_sheet_csv' | 'apps_script' | 'csv_paste';
+}
 
 export type PdaFormulaType =
   | 'standard'
@@ -425,6 +702,7 @@ export interface PdaFormatPreset {
   defaultTugHours: number;
   defaultMovements: number;
   defaultAreaId?: string;
+  defaultTerminalId?: string;
   customFields?: PdaCustomField[];
   notes?: string;
 }
@@ -451,6 +729,8 @@ export interface TariffItem {
   id: string;
   portId: string;
   areaId: string | 'ALL';
+  terminalId?: string;
+  terminalName?: string;
   code: string;
   concept: string;
   conceptEn: string;
@@ -481,6 +761,10 @@ export interface TariffItem {
 export interface PdaInput {
   portId: string;
   areaId: string;
+  terminalId?: string;
+  terminalName?: string;
+  parentTerminalId?: string;
+  parentTerminalName?: string;
   vesselName: string;
   gt: number;
   loaM: number;
@@ -817,9 +1101,16 @@ export interface PdaHistoryRecord {
   purpose: PdaPurpose;
   cargoDescription: string;
   cargoTons: number;
+  portChargesUsd?: number;
+  crewChargesUsd?: number;
+  husbandryChargesUsd?: number;
+  agencyChargesUsd?: number;
   totalUsd: number;
   totalMxn: number;
+  driveFileUrl?: string;
+  sheetSyncedAt?: string;
   input: PdaInput;
+  lineItemsSnapshot?: PdaLineItem[];
   notes?: string;
 }
 
@@ -894,6 +1185,344 @@ export interface SparePartsProcedureConfig {
   updatedAt: string;
 }
 
+export interface MonthlySeasonalityItem {
+  month: number; // 1..12
+  avgClosureDays: number;
+  dominantConditionEs: string;
+  dominantConditionEn: string;
+}
+
+export interface PortSeasonalityProfile {
+  waterDensityKgM3: number; // e.g., 1008 brackish, 1025 seawater
+  waterType: 'fresh' | 'brackish' | 'seawater';
+  waterNoteEs: string;
+  waterNoteEn: string;
+  tidalRangeM: number;
+  currentPeakKnots: number;
+  nortesOrWindSeasonEs: string;
+  nortesOrWindSeasonEn: string;
+  hurricaneOrSwellSeasonEs: string;
+  hurricaneOrSwellSeasonEn: string;
+  operationalAdviceEs: string;
+  operationalAdviceEn: string;
+  monthly: MonthlySeasonalityItem[]; // 12 entries (Jan..Dec)
+}
+
+export interface PortAirportLink {
+  iata: string;
+  name: string;
+  distanceKm: number;
+  driveMinutes: number;
+  international: boolean;
+  notesEs: string;
+  notesEn: string;
+}
+
+export interface PortHospitalLink {
+  name: string;
+  distanceKm: number;
+  driveMinutes: number;
+  emergencyPhone: string;
+  capabilityEs: string;
+  capabilityEn: string;
+}
+
+export interface PortIntermodalProfile {
+  airports: PortAirportLink[];
+  hospitals: PortHospitalLink[];
+  railOperators: {
+    operator: string;
+    corridorsEs: string;
+    corridorsEn: string;
+    onDockAccess: boolean;
+  }[];
+  highwayCorridors: {
+    route: string;
+    destinationsEs: string;
+    destinationsEn: string;
+  }[];
+  crewLogisticsNoteEs: string;
+  crewLogisticsNoteEn: string;
+}
+
+export type ServiceDeliveryMethod = 'ex-pipe' | 'barge' | 'truck' | 'not-available';
+
+export interface PortBunkeringMarpolProfile {
+  bunkerMethods: ServiceDeliveryMethod[];
+  fuelGrades: string[];
+  bunkerLeadTimeHours: number;
+  bunkerNotesEs: string;
+  bunkerNotesEn: string;
+  freshWaterMethods: ServiceDeliveryMethod[];
+  freshWaterNotesEs: string;
+  freshWaterNotesEn: string;
+  marpolAnnexes: {
+    annex: 'Annex I (Sludge/Bilge)' | 'Annex IV (Sewage)' | 'Annex V (Garbage)' | 'Annex II (NLS Washings)';
+    available: boolean;
+    methodEs: string;
+    methodEn: string;
+  }[];
+  specialWorks: {
+    hotWorkEs: string;
+    hotWorkEn: string;
+    divingInspectionEs: string;
+    divingInspectionEn: string;
+    degassingCleaningEs: string;
+    degassingCleaningEn: string;
+  };
+}
+
+export type NauticalAlertType =
+  | 'dredging'
+  | 'draft_reduction'
+  | 'berth_maintenance'
+  | 'nav_warning'
+  | 'expansion';
+
+export interface PortNauticalAlert {
+  id: string;
+  portId: string;
+  type: NauticalAlertType;
+  severity: 'info' | 'warning' | 'critical';
+  title: string;
+  titleEn: string;
+  summary: string;
+  summaryEn: string;
+  affectedArea: string;
+  effectiveDate: string;
+  source: string;
+  status: 'active' | 'resolved';
+}
+
+export interface PortOperationalSupplement {
+  portId: string;
+  seasonality: PortSeasonalityProfile;
+  intermodal: PortIntermodalProfile;
+  bunkeringMarpol: PortBunkeringMarpolProfile;
+}
+
+export interface VesselFitInput {
+  loaM: number;
+  beamM: number;
+  draftM: number;
+  dwtMt?: number;
+  productQuery?: string;
+}
+
+export type VesselFitVerdict = 'fit' | 'conditional' | 'no_fit';
+
+export interface VesselFitBerthResult {
+  terminalId: string;
+  terminalName: string;
+  areaName: string;
+  berthId: string;
+  berthName: string;
+  verdict: VesselFitVerdict;
+  maxLoaM: number;
+  maxBeamM: number;
+  maxDraftM: number;
+  maxDwtMt?: number;
+  loaMarginM: number;
+  beamMarginM: number;
+  draftMarginM: number;
+  cargoMatches: boolean;
+  reasonsEs: string[];
+  reasonsEn: string[];
+}
+
+export type VesselCallVesselType =
+  | 'Tanker / Chemical'
+  | 'Gas Carrier / LPG'
+  | 'Dry Bulk'
+  | 'General Cargo'
+  | 'Container'
+  | 'Offshore / Tug'
+  | 'Ro-Ro / Cruise';
+
+export type VesselCallAgencyType = 'Charter' | 'Husbandry';
+
+export type VesselCallServiceType =
+  | 'Full Agency'
+  | 'Protective / Husbandry'
+  | 'Crew Change'
+  | 'Bunkering / Stores'
+  | 'Cargo Operations'
+  | 'Repairs / Lay-up';
+
+export type DailyProspectOperationType =
+  | 'Discharging'
+  | 'Loading'
+  | 'Waiting Berth / Anchorage'
+  | 'Bunkering / Husbandry';
+
+export interface SofMilestoneItem {
+  id: string;
+  phase: 'pre-arrival' | 'arrival' | 'operations' | 'departure';
+  labelEs: string;
+  labelEn: string;
+  completed: boolean;
+  timestamp: string;
+  remarks: string;
+}
+
+export interface PortCallSofRecord {
+  id: string;
+  portId: string;
+  portName?: string;
+  arrivalDate?: string; // YYYY-MM-DD
+  vesselName: string;
+  imo: string;
+  vesselType?: VesselCallVesselType;
+  agencyType?: VesselCallAgencyType;
+  serviceType?: VesselCallServiceType;
+  terminalName: string;
+  berthName?: string;
+  cargo: string;
+  cargoQtyMt: number;
+  completedCargoMt?: number;
+  opsRateMtHr?: number;
+  operationType: 'Discharge' | 'Load' | 'Bunkering / Husbandry' | DailyProspectOperationType;
+  etbOrAllFast?: string;
+  etcEstimate?: string;
+  masterName: string;
+  next24hProspects?: string;
+  remarks?: string;
+  milestones: SofMilestoneItem[];
+  updatedAt: string;
+  syncedToSheet?: boolean;
+}
+
+export interface VesselCallSheetSyncConfig {
+  sheetUrl: string;
+  spreadsheetTitle?: string;
+  tabTitle?: string;
+  lastSyncedAt?: string;
+}
+
+export interface DriveSyncedFile {
+  id: string;
+  name: string;
+  mimeType: string;
+  docTypeLabel: string;
+  sizeBytes?: number;
+  sizeLabel?: string;
+  modifiedTime?: string;
+  webViewLink: string;
+  downloadUrl: string;
+  isGoogleNative: boolean;
+  folderId?: string;
+}
+
+export type DowJonesRiskStatus =
+  | 'NO RISK'
+  | 'LOW RISK'
+  | 'MEDIUM RISK'
+  | 'HIGH RISK'
+  | 'PENDING REVIEW';
+
+export interface DowJonesCompanyRecord {
+  id: string;
+  companyName: string;
+  validationType: string;
+  validationTypeEn?: string;
+  riskStatus: DowJonesRiskStatus;
+  validationDate: string;
+  validityPeriod: string;
+  observation: string;
+  countryOrImo?: string;
+  documentLabel?: string;
+  documentUrl?: string;
+  driveFileId?: string;
+  driveMimeType?: string;
+  updatedAt?: string;
+}
+
+export interface ClsDocumentItem {
+  id: string;
+  label: string;
+  labelEn?: string;
+  category: string;
+  docType?: string;
+  url: string;
+  notes?: string;
+  addedAt?: string;
+}
+
+export type BerthStandardSection =
+  | 'Identity'
+  | 'Approach'
+  | 'Vessel limits'
+  | 'Berth structure'
+  | 'Operations'
+  | 'Services';
+
+export type CollectionPriority = 'Priority' | 'Standard';
+
+export type BerthStandardInputType = 'text' | 'number' | 'date' | 'choice';
+
+export interface BerthStandardFieldDef {
+  key: string;
+  section: BerthStandardSection;
+  field: string;
+  unitOrType: string;
+  priority: CollectionPriority;
+  inputType: BerthStandardInputType;
+  choices?: string[];
+  helperEs?: string;
+}
+
+export interface BerthStandardColumnDef {
+  key: string;
+  header: string;
+  group: string;
+  groupEs: string;
+  inputType?: BerthStandardInputType;
+  choices?: string[];
+  placeholder?: string;
+  isId?: boolean;
+  isSourceRef?: boolean;
+}
+
+export interface CargoEquipmentRow {
+  id: string;
+  portId: string;
+  terminalId?: string;
+  berthId?: string;
+  values: Record<string, string>;
+}
+
+export interface CommodityRateRow {
+  id: string;
+  portId: string;
+  terminalId?: string;
+  berthId?: string;
+  values: Record<string, string>;
+}
+
+export interface CargoFacilityRow {
+  id: string;
+  portId: string;
+  terminalId?: string;
+  berthId?: string;
+  values: Record<string, string>;
+}
+
+export interface DataSourceRow {
+  id: string;
+  portId: string;
+  values: Record<string, string>;
+}
+
+export interface PortBerthStandardStore {
+  berthOverrides: Record<string, Record<string, string>>;
+  equipmentByPort: Record<string, CargoEquipmentRow[]>;
+  ratesByPort: Record<string, CommodityRateRow[]>;
+  facilitiesByPort: Record<string, CargoFacilityRow[]>;
+  sourcesByPort: Record<string, DataSourceRow[]>;
+  sheetSyncUrl?: string;
+  lastUpdatedAt?: string;
+}
+
 export interface HubState {
   ports: PortProfile[];
   areas: PortArea[];
@@ -901,17 +1530,28 @@ export interface HubState {
   restrictions: PortRestriction[];
   tariffs: TariffItem[];
   tariffSheetSync?: TariffSheetSyncConfig;
+  opsRateRules?: OpsRateRule[];
+  rateSheetSync?: RateSheetSyncConfig;
   pdaFormats?: PdaFormatPreset[];
+  pdaCatalogConfig?: PdaCatalogConfig;
   pdaOfficeProfile?: PdaOfficeAndBankProfile;
   pdaDriveFolderUrl?: string;
+  pdaHistorySheetSync?: PdaHistorySheetConfig;
   pdaHistory?: PdaHistoryRecord[];
   productDossiers?: ProductTechnicalDossier[];
   authorities?: AuthorityRequirement[];
   authoritiesDriveFolderUrl?: string;
   servicesDriveFolderUrl?: string;
+  servicesDriveFiles?: DriveSyncedFile[];
   crewChangeProcedure?: CrewChangeGuideConfig;
   sparePartsProcedure?: SparePartsProcedureConfig;
   directory: DirectoryEntry[];
+  dowJonesRecords?: DowJonesCompanyRecord[];
+  dowJonesDriveFolderUrl?: string;
+  dowJonesDriveFiles?: DriveSyncedFile[];
+  clsDriveFolderUrl?: string;
+  clsDocuments?: ClsDocumentItem[];
+  clsDriveFiles?: DriveSyncedFile[];
   orgChart?: OrgChartNode[];
   procedures: OperationalProcedure[];
   opticGlossary: OpticConcept[];
@@ -919,4 +1559,8 @@ export interface HubState {
   statusHistory?: PortStatusEvent[];
   appsScripts: AppsScriptTool[];
   lineup: VesselLineupEntry[];
+  nauticalAlerts?: PortNauticalAlert[];
+  sofRecords?: PortCallSofRecord[];
+  vesselCallSheetSync?: VesselCallSheetSyncConfig;
+  berthStandardStore?: PortBerthStandardStore;
 }

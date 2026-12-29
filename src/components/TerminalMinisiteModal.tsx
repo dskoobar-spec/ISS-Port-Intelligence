@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Anchor,
   ArrowLeft,
@@ -25,6 +25,7 @@ import {
   downloadPierSheetPng,
 } from '../utils/pierSheetExporter';
 import { matchDossierForProductLabel } from './CargoMatrixSection';
+import { ExecutiveDossierView } from './ExecutiveDossierView';
 import { PierSpecificationCard } from './PierSpecificationCard';
 import { ProductDossierModal } from './ProductDossierModal';
 import type {
@@ -70,6 +71,7 @@ export function TerminalMinisiteModal({
   const [selectedConcessionaireId, setSelectedConcessionaireId] = useState<string | null>(null);
   const [activeDossier, setActiveDossier] = useState<ProductTechnicalDossier | null>(null);
   const [exportingPng, setExportingPng] = useState(false);
+  const modalShellRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     setActiveTab(initialTab);
@@ -77,6 +79,12 @@ export function TerminalMinisiteModal({
     setSelectedConcessionaireId(null);
     setActiveDossier(null);
   }, [terminal?.id, terminal?.berths, initialTab]);
+
+  useEffect(() => {
+    if (selectedConcessionaireId && modalShellRef.current) {
+      modalShellRef.current.scrollTo({ top: 0, behavior: 'auto' });
+    }
+  }, [selectedConcessionaireId]);
 
   if (!terminal) return null;
 
@@ -155,13 +163,56 @@ export function TerminalMinisiteModal({
         : []),
       ...(commercial
         ? [
-            `--- ${isEs ? 'Perfil Comercial, Aduana y Conectividad' : 'Commercial Profile, Customs & Connectivity'} ---`,
+            `--- ${isEs ? 'Perfil Comercial, Estratégico y Aduanal' : 'Commercial, Strategic & Customs Profile'} ---`,
             `${isEs ? 'Posicionamiento' : 'Positioning'}: ${isEs ? commercial.positioningHeadline : commercial.positioningHeadlineEn}`,
+            ...(commercial.strategicRole
+              ? [
+                  `${isEs ? 'Rol Estratégico' : 'Strategic Role'}: ${
+                    isEs
+                      ? commercial.strategicRole
+                      : commercial.strategicRoleEn ?? commercial.strategicRole
+                  }`,
+                ]
+              : []),
+            ...(commercial.commercialKPIs && commercial.commercialKPIs.length > 0
+              ? [
+                  `${isEs ? 'Indicadores Clave' : 'Key KPIs'}: ${commercial.commercialKPIs
+                    .map((k) => `${isEs ? k.label : k.labelEn}: ${k.value}`)
+                    .join(' | ')}`,
+                ]
+              : []),
             `${isEs ? 'Régimen Aduanal' : 'Customs Regime'}: ${isEs ? commercial.customsRegime : commercial.customsRegimeEn}`,
             `${isEs ? 'Conectividad' : 'Connectivity'}: ${isEs ? commercial.connectivity : commercial.connectivityEn}`,
             ...(isEs ? commercial.commercialServices : commercial.commercialServicesEn).map(
               (srv) => `• ${srv}`
             ),
+            ...(commercial.hinterlandCorridors && commercial.hinterlandCorridors.length > 0
+              ? [
+                  `${isEs ? 'Corredores Hinterland' : 'Hinterland Corridors'}:`,
+                  ...(isEs
+                    ? commercial.hinterlandCorridors
+                    : commercial.hinterlandCorridorsEn ?? commercial.hinterlandCorridors
+                  ).map((hc) => `  - ${hc}`),
+                ]
+              : []),
+            ...(commercial.tariffAndContractModel
+              ? [
+                  `${isEs ? 'Modelo Tarifario y Contratos' : 'Tariff & Contract Model'}: ${
+                    isEs
+                      ? commercial.tariffAndContractModel
+                      : commercial.tariffAndContractModelEn ?? commercial.tariffAndContractModel
+                  }`,
+                ]
+              : []),
+            ...(commercial.bookingAndWindowProtocol
+              ? [
+                  `${isEs ? 'Ventanas y Nominación' : 'Booking & Window Protocol'}: ${
+                    isEs
+                      ? commercial.bookingAndWindowProtocol
+                      : commercial.bookingAndWindowProtocolEn ?? commercial.bookingAndWindowProtocol
+                  }`,
+                ]
+              : []),
           ]
         : []),
       `${isEs ? 'Fuente' : 'Source'}: ${terminal.audit.source}`,
@@ -213,17 +264,48 @@ export function TerminalMinisiteModal({
     const cap = isEs ? conc.storageCapacity : conc.storageCapacityEn ?? conc.storageCapacity;
     const restr = isEs ? conc.restrictions : conc.restrictionsEn ?? conc.restrictions;
     const procs = isEs ? conc.procedures : conc.proceduresEn ?? conc.procedures;
+    const stratRole = isEs ? conc.strategicRole : conc.strategicRoleEn ?? conc.strategicRole;
+    const commSrvs = isEs
+      ? conc.commercialServices
+      : conc.commercialServicesEn ?? conc.commercialServices;
+    const clients = isEs
+      ? conc.hinterlandAndClients
+      : conc.hinterlandAndClientsEn ?? conc.hinterlandAndClients;
+    const tariffNotes = isEs
+      ? conc.contractAndTariffNotes
+      : conc.contractAndTariffNotesEn ?? conc.contractAndTariffNotes;
+    const compAdv = isEs
+      ? conc.competitiveAdvantages
+      : conc.competitiveAdvantagesEn ?? conc.competitiveAdvantages;
+    const nomNotes = isEs
+      ? conc.vesselNominationNotes
+      : conc.vesselNominationNotesEn ?? conc.vesselNominationNotes;
     const text = [
       `ISS Port Intelligence — ${conc.name}`,
       subdiv ? `${isEs ? 'Subdivisión' : 'Subdivision'}: ${subdiv}` : '',
       `${isEs ? 'Terminal Base' : 'Parent Enclosure'}: ${displayName} (${conc.berthsUsed})`,
       conc.coordinates ? `${isEs ? 'Coordenadas' : 'Coordinates'}: ${conc.coordinates}` : '',
       `${isEs ? 'Categoría' : 'Cargo Category'}: ${cat}`,
+      stratRole ? `${isEs ? 'Rol Estratégico' : 'Strategic Role'}: ${stratRole}` : '',
       `${isEs ? 'Infraestructura' : 'Infrastructure'}: ${infra}`,
       conn ? `${isEs ? 'Conexiones y Ductos' : 'Connections'}: ${conn}` : '',
       method ? `${isEs ? 'Método de Descarga' : 'Transfer Method'}: ${method}` : '',
       cap ? `${isEs ? 'Almacenaje' : 'Storage'}: ${cap}` : '',
+      commSrvs?.length ? `${isEs ? 'Servicios Comerciales' : 'Commercial Services'}:\n- ${commSrvs.join('\n- ')}` : '',
+      compAdv?.length ? `${isEs ? 'Ventajas Competitivas' : 'Competitive Advantages'}:\n- ${compAdv.join('\n- ')}` : '',
+      clients ? `${isEs ? 'Hinterland y Clientes Clave' : 'Hinterland & Key Clients'}: ${clients}` : '',
+      tariffNotes ? `${isEs ? 'Modelo Tarifario y Contratos' : 'Tariff & Contract Notes'}: ${tariffNotes}` : '',
+      nomNotes ? `${isEs ? 'Notas de Nominación de Buques' : 'Vessel Nomination Notes'}: ${nomNotes}` : '',
       conc.productsList?.length ? `${isEs ? 'Productos' : 'Products'}: ${conc.productsList.join(', ')}` : '',
+      conc.executiveDossier?.metadata?.length
+        ? `${isEs ? 'Datos Clave Ficha Ejecutiva' : 'Executive Dossier Metadata'}:\n${conc.executiveDossier.metadata.map((m) => `- ${isEs ? m.label : m.labelEn || m.label}: ${isEs ? m.value : m.valueEn || m.value}`).join('\n')}`
+        : '',
+      conc.executiveDossier?.operationalRates?.length
+        ? `${isEs ? 'Rendimientos Operativos (Rates)' : 'Operational Rates'}:\n${conc.executiveDossier.operationalRates.map((r) => `- ${isEs ? r.product : r.productEn || r.product}: ${isEs ? r.rateRange : r.rateRangeEn || r.rateRange} (${isEs ? r.dailyReference : r.dailyReferenceEn || r.dailyReference})`).join('\n')}`
+        : '',
+      conc.executiveDossier?.portTariffs?.length
+        ? `${isEs ? 'Tarifas Portuarias 2026' : '2026 Port Tariffs'}:\n${conc.executiveDossier.portTariffs.map((t) => `- ${isEs ? t.concept : t.conceptEn || t.concept}: ${t.rate}`).join('\n')}`
+        : '',
       restr ? `${isEs ? 'Restricciones' : 'Restrictions'}: ${restr}` : '',
       procs?.length ? `${isEs ? 'Procedimientos' : 'Procedures'}:\n- ${procs.join('\n- ')}` : '',
       conc.auditSource ? `${isEs ? 'Fuente' : 'Source'}: ${conc.auditSource}` : '',
@@ -276,7 +358,10 @@ export function TerminalMinisiteModal({
       aria-labelledby="terminal-modal-title"
       className="pier-print-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-3 sm:p-6 overflow-y-auto"
     >
-      <div className="pier-print-modal-shell bg-white rounded-2xl max-w-6xl w-full max-h-[92vh] overflow-y-auto shadow-2xl border border-[#e5e5ea]">
+      <div
+        ref={modalShellRef}
+        className="pier-print-modal-shell bg-white rounded-2xl max-w-6xl w-full max-h-[92vh] overflow-y-auto shadow-2xl border border-[#e5e5ea]"
+      >
         {/* Header Media (hidden during individual pier fiche print) */}
         <div className="pier-print-hide relative h-56 sm:h-64 bg-[#081222]">
           {terminal.imageUrl && (
@@ -428,7 +513,7 @@ export function TerminalMinisiteModal({
               </span>
             </button>
 
-            {(commercial || storage) && (
+            {(commercial || storage || terminal.executiveDossier) && (
               <button
                 type="button"
                 role="tab"
@@ -442,7 +527,9 @@ export function TerminalMinisiteModal({
               >
                 <Briefcase className="w-4 h-4 text-[#0066cc]" />
                 <span>
-                  {isEs ? 'Perfil Comercial y Servicios' : 'Commercial & Services'}
+                  {isEs
+                    ? 'Perfil Comercial y Ficha Ejecutiva'
+                    : 'Commercial & Executive Dossier'}
                 </span>
               </button>
             )}
@@ -869,7 +956,17 @@ export function TerminalMinisiteModal({
                     </div>
                   </div>
 
-                  {/* Structured Technical Specs */}
+                  {/* Full 7-Section Executive Dossier (PDF Pattern) */}
+                  {activeConcessionaire.executiveDossier && (
+                    <ExecutiveDossierView
+                      dossier={activeConcessionaire.executiveDossier}
+                      lang={lang}
+                      idPrefix={`conc-${activeConcessionaire.id}`}
+                    />
+                  )}
+
+                  {/* Quick Summary Technical Specs (fallback only when executiveDossier is absent) */}
+                  {!activeConcessionaire.executiveDossier && (
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div className="bg-[#f5f5f7] rounded-xl border border-[#e5e5ea] p-5 space-y-2.5">
                       <div className="text-[12px] font-semibold text-[#0066cc]">
@@ -947,6 +1044,131 @@ export function TerminalMinisiteModal({
                       </div>
                     </div>
                   </div>
+                  )}
+
+                  {/* Strategic & Commercial Subterminal Intelligence (fallback only when executiveDossier is absent) */}
+                  {!activeConcessionaire.executiveDossier &&
+                    (activeConcessionaire.strategicRole ||
+                      (activeConcessionaire.commercialServices?.length ?? 0) > 0 ||
+                      activeConcessionaire.hinterlandAndClients ||
+                      activeConcessionaire.contractAndTariffNotes ||
+                      (activeConcessionaire.competitiveAdvantages?.length ?? 0) > 0 ||
+                      activeConcessionaire.vesselNominationNotes) && (
+                    <div className="space-y-4">
+                      {(isEs
+                        ? activeConcessionaire.strategicRole
+                        : activeConcessionaire.strategicRoleEn ??
+                          activeConcessionaire.strategicRole) && (
+                        <div className="bg-[#eef6ff] rounded-xl border border-[#cde3ff] p-4 sm:p-5 space-y-1.5">
+                          <div className="text-[12px] font-semibold text-[#042447]">
+                            {isEs
+                              ? 'Rol Estratégico y Posicionamiento Comercial'
+                              : 'Strategic Role & Commercial Positioning'}
+                          </div>
+                          <p className="text-[13.5px] text-[#1d1d1f] leading-relaxed">
+                            {isEs
+                              ? activeConcessionaire.strategicRole
+                              : activeConcessionaire.strategicRoleEn ??
+                                activeConcessionaire.strategicRole}
+                          </p>
+                        </div>
+                      )}
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        {((isEs
+                          ? activeConcessionaire.commercialServices
+                          : activeConcessionaire.commercialServicesEn ??
+                            activeConcessionaire.commercialServices)?.length ?? 0) > 0 && (
+                          <div className="bg-white rounded-xl border border-[#e5e5ea] p-5 space-y-2.5">
+                            <div className="text-[13px] font-semibold text-[#1d1d1f]">
+                              {isEs
+                                ? 'Servicios Comerciales y Portafolio'
+                                : 'Commercial Services & Portfolio'}
+                            </div>
+                            <ul className="space-y-1.5 text-[13px] text-[#424245] list-disc pl-5 leading-relaxed">
+                              {(
+                                (isEs
+                                  ? activeConcessionaire.commercialServices
+                                  : activeConcessionaire.commercialServicesEn ??
+                                    activeConcessionaire.commercialServices) ?? []
+                              ).map((item, idx) => (
+                                <li key={idx}>{item}</li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
+
+                        {((isEs
+                          ? activeConcessionaire.competitiveAdvantages
+                          : activeConcessionaire.competitiveAdvantagesEn ??
+                            activeConcessionaire.competitiveAdvantages)?.length ?? 0) > 0 && (
+                          <div className="bg-white rounded-xl border border-[#e5e5ea] p-5 space-y-2.5">
+                            <div className="text-[13px] font-semibold text-[#1d1d1f]">
+                              {isEs
+                                ? 'Ventajas Competitivas y Logísticas'
+                                : 'Competitive & Logistics Advantages'}
+                            </div>
+                            <ul className="space-y-1.5 text-[13px] text-[#424245] list-disc pl-5 leading-relaxed">
+                              {(
+                                (isEs
+                                  ? activeConcessionaire.competitiveAdvantages
+                                  : activeConcessionaire.competitiveAdvantagesEn ??
+                                    activeConcessionaire.competitiveAdvantages) ?? []
+                              ).map((adv, idx) => (
+                                <li key={idx}>{adv}</li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
+                      </div>
+
+                      {(activeConcessionaire.hinterlandAndClients ||
+                        activeConcessionaire.contractAndTariffNotes ||
+                        activeConcessionaire.vesselNominationNotes) && (
+                        <div className="bg-[#f5f5f7] rounded-xl border border-[#e5e5ea] p-5 grid grid-cols-1 md:grid-cols-3 gap-4 text-[13px]">
+                          {activeConcessionaire.hinterlandAndClients && (
+                            <div className="space-y-1">
+                              <div className="text-[11.5px] font-semibold text-[#1d1d1f]">
+                                {isEs ? 'Hinterland y Clientes Clave' : 'Hinterland & Key Clients'}
+                              </div>
+                              <p className="text-[#424245] leading-relaxed">
+                                {isEs
+                                  ? activeConcessionaire.hinterlandAndClients
+                                  : activeConcessionaire.hinterlandAndClientsEn ??
+                                    activeConcessionaire.hinterlandAndClients}
+                              </p>
+                            </div>
+                          )}
+                          {activeConcessionaire.contractAndTariffNotes && (
+                            <div className="space-y-1">
+                              <div className="text-[11.5px] font-semibold text-[#1d1d1f]">
+                                {isEs ? 'Modelo Tarifario y Contratos' : 'Tariff & Contract Model'}
+                              </div>
+                              <p className="text-[#424245] leading-relaxed">
+                                {isEs
+                                  ? activeConcessionaire.contractAndTariffNotes
+                                  : activeConcessionaire.contractAndTariffNotesEn ??
+                                    activeConcessionaire.contractAndTariffNotes}
+                              </p>
+                            </div>
+                          )}
+                          {activeConcessionaire.vesselNominationNotes && (
+                            <div className="space-y-1">
+                              <div className="text-[11.5px] font-semibold text-[#0066cc]">
+                                {isEs ? 'Guía de Nominación de Buques' : 'Vessel Nomination Guide'}
+                              </div>
+                              <p className="text-[#1d1d1f] leading-relaxed">
+                                {isEs
+                                  ? activeConcessionaire.vesselNominationNotes
+                                  : activeConcessionaire.vesselNominationNotesEn ??
+                                    activeConcessionaire.vesselNominationNotes}
+                              </p>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
 
                   {/* Interactive Products Handled */}
                   {activeConcessionaire.productsList &&
@@ -1128,9 +1350,19 @@ export function TerminalMinisiteModal({
                                   <div className="text-[12px] font-medium text-[#0066cc]">
                                     {isEs ? conc.cargoCategory : conc.cargoCategoryEn}
                                   </div>
-                                  <p className="text-[12.5px] text-[#424245] leading-relaxed line-clamp-3">
-                                    {isEs ? conc.infrastructure : conc.infrastructureEn}
-                                  </p>
+                                  {(isEs
+                                    ? conc.strategicRole
+                                    : conc.strategicRoleEn ?? conc.strategicRole) ? (
+                                    <p className="text-[12.5px] text-[#1d1d1f]/85 leading-relaxed line-clamp-3">
+                                      {isEs
+                                        ? conc.strategicRole
+                                        : conc.strategicRoleEn ?? conc.strategicRole}
+                                    </p>
+                                  ) : (
+                                    <p className="text-[12.5px] text-[#424245] leading-relaxed line-clamp-3">
+                                      {isEs ? conc.infrastructure : conc.infrastructureEn}
+                                    </p>
+                                  )}
 
                                   {(connSpecs || dischMethod) && (
                                     <div className="pt-2 border-t border-[#e5e5ea] space-y-1 text-[11.5px] text-[#424245]">
@@ -1180,7 +1412,11 @@ export function TerminalMinisiteModal({
                                   className="w-full inline-flex items-center justify-between px-3.5 py-2 text-[13px] font-medium text-[#0066cc] bg-[#f5f5f7] hover:bg-[#e8f0fe] rounded-lg transition-colors"
                                 >
                                   <span>
-                                    {isEs
+                                    {conc.executiveDossier?.verifiedFromPdf
+                                      ? isEs
+                                        ? 'Abrir ficha ejecutiva completa'
+                                        : 'Open full executive dossier'
+                                      : isEs
                                       ? 'Abrir ficha de cesionario'
                                       : 'Open concessionaire brief'}
                                   </span>
@@ -1232,9 +1468,16 @@ export function TerminalMinisiteModal({
             </div>
           )}
 
-          {/* TAB 5: COMMERCIAL PROFILE, CUSTOMS PROCESS, CONNECTIVITY & INFRASTRUCTURE */}
-          {activeTab === 'commercial' && (commercial || storage) && (
+          {/* TAB 5: COMMERCIAL PROFILE, CUSTOMS PROCESS, CONNECTIVITY & EXECUTIVE DOSSIER */}
+          {activeTab === 'commercial' && (commercial || storage || terminal.executiveDossier) && (
             <div className="pier-print-hide space-y-6">
+              {terminal.executiveDossier && (
+                <ExecutiveDossierView
+                  dossier={terminal.executiveDossier}
+                  lang={lang}
+                  idPrefix={`term-${terminal.id}`}
+                />
+              )}
               {commercial && (
                 <>
                   <div className="bg-[#f5f5f7] rounded-xl border border-[#e5e5ea] p-5 sm:p-6 space-y-4">
@@ -1296,7 +1539,149 @@ export function TerminalMinisiteModal({
                         </ul>
                       </div>
                     </div>
+
+                    {(isEs
+                      ? commercial.strategicRole
+                      : commercial.strategicRoleEn ?? commercial.strategicRole) && (
+                      <div className="bg-white rounded-xl border border-[#cde3ff] p-4 space-y-1">
+                        <div className="text-[11.5px] font-semibold text-[#042447]">
+                          {isEs
+                            ? 'Rol Estratégico y Ventaja Comercial'
+                            : 'Strategic Role & Market Positioning'}
+                        </div>
+                        <p className="text-[13.5px] text-[#1d1d1f] leading-relaxed">
+                          {isEs
+                            ? commercial.strategicRole
+                            : commercial.strategicRoleEn ?? commercial.strategicRole}
+                        </p>
+                      </div>
+                    )}
+
+                    {commercial.commercialKPIs && commercial.commercialKPIs.length > 0 && (
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        {commercial.commercialKPIs.map((kpi, kpiIdx) => (
+                          <div
+                            key={kpiIdx}
+                            className="bg-white rounded-xl border border-[#e5e5ea] p-3.5"
+                          >
+                            <div className="text-[11px] font-medium text-[#6e6e73]">
+                              {isEs ? kpi.label : kpi.labelEn}
+                            </div>
+                            <div className="mt-0.5 font-mono text-[17px] font-semibold text-[#042447] tabular-nums">
+                              {kpi.value}
+                            </div>
+                            {(isEs ? kpi.note : kpi.noteEn ?? kpi.note) && (
+                              <div className="mt-0.5 text-[11.5px] text-[#424245]">
+                                {isEs ? kpi.note : kpi.noteEn ?? kpi.note}
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
+
+                  {(((isEs
+                    ? commercial.hinterlandCorridors
+                    : commercial.hinterlandCorridorsEn ?? commercial.hinterlandCorridors)?.length ??
+                    0) > 0 ||
+                    ((isEs
+                      ? commercial.valueAddedServices
+                      : commercial.valueAddedServicesEn ?? commercial.valueAddedServices)?.length ??
+                      0) > 0) && (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                      {((isEs
+                        ? commercial.hinterlandCorridors
+                        : commercial.hinterlandCorridorsEn ?? commercial.hinterlandCorridors)
+                        ?.length ?? 0) > 0 && (
+                        <div className="bg-white rounded-xl border border-[#e5e5ea] p-5 space-y-2.5">
+                          <h5 className="font-display text-[15px] font-semibold text-[#1d1d1f]">
+                            {isEs
+                              ? 'Corredores Hinterland y Zonas de Influencia'
+                              : 'Hinterland Corridors & Catchment Markets'}
+                          </h5>
+                          <ul className="space-y-2 text-[13.5px] text-[#424245] leading-relaxed list-disc pl-5">
+                            {(
+                              (isEs
+                                ? commercial.hinterlandCorridors
+                                : commercial.hinterlandCorridorsEn ??
+                                  commercial.hinterlandCorridors) ?? []
+                            ).map((hc, idx) => (
+                              <li key={idx}>{hc}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+
+                      {((isEs
+                        ? commercial.valueAddedServices
+                        : commercial.valueAddedServicesEn ?? commercial.valueAddedServices)
+                        ?.length ?? 0) > 0 && (
+                        <div className="bg-white rounded-xl border border-[#e5e5ea] p-5 space-y-2.5">
+                          <h5 className="font-display text-[15px] font-semibold text-[#1d1d1f]">
+                            {isEs
+                              ? 'Servicios de Valor Agregado y Soluciones Especializadas'
+                              : 'Value-Added Services & Specialized Solutions'}
+                          </h5>
+                          <ul className="space-y-2 text-[13.5px] text-[#424245] leading-relaxed list-disc pl-5">
+                            {(
+                              (isEs
+                                ? commercial.valueAddedServices
+                                : commercial.valueAddedServicesEn ??
+                                  commercial.valueAddedServices) ?? []
+                            ).map((vas, idx) => (
+                              <li key={idx}>{vas}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {(commercial.tariffAndContractModel ||
+                    commercial.bookingAndWindowProtocol ||
+                    commercial.expansionPipeline) && (
+                    <div className="bg-[#f5f5f7] rounded-xl border border-[#e5e5ea] p-5 grid grid-cols-1 md:grid-cols-3 gap-4 text-[13px]">
+                      {commercial.tariffAndContractModel && (
+                        <div className="bg-white rounded-lg border border-[#e5e5ea] p-3.5 space-y-1">
+                          <div className="text-[11.5px] font-semibold text-[#1d1d1f]">
+                            {isEs ? 'Modelo Tarifario y Contractual' : 'Tariff & Contract Model'}
+                          </div>
+                          <p className="text-[#424245] leading-relaxed">
+                            {isEs
+                              ? commercial.tariffAndContractModel
+                              : commercial.tariffAndContractModelEn ??
+                                commercial.tariffAndContractModel}
+                          </p>
+                        </div>
+                      )}
+                      {commercial.bookingAndWindowProtocol && (
+                        <div className="bg-white rounded-lg border border-[#e5e5ea] p-3.5 space-y-1">
+                          <div className="text-[11.5px] font-semibold text-[#0066cc]">
+                            {isEs ? 'Ventanas de Atraque y Nominación' : 'Booking & Berthing Protocol'}
+                          </div>
+                          <p className="text-[#424245] leading-relaxed">
+                            {isEs
+                              ? commercial.bookingAndWindowProtocol
+                              : commercial.bookingAndWindowProtocolEn ??
+                                commercial.bookingAndWindowProtocol}
+                          </p>
+                        </div>
+                      )}
+                      {commercial.expansionPipeline && (
+                        <div className="bg-white rounded-lg border border-[#e5e5ea] p-3.5 space-y-1">
+                          <div className="text-[11.5px] font-semibold text-[#042447]">
+                            {isEs ? 'Proyectos de Expansión y Crecimiento' : 'Expansion Pipeline'}
+                          </div>
+                          <p className="text-[#424245] leading-relaxed">
+                            {isEs
+                              ? commercial.expansionPipeline
+                              : commercial.expansionPipelineEn ?? commercial.expansionPipeline}
+                          </p>
+                        </div>
+                      )}
+                    </div>
+                  )}
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
                     <div className="bg-white rounded-xl border border-[#e5e5ea] p-5 space-y-3">

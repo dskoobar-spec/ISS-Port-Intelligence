@@ -1,22 +1,43 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Clock, Lock } from 'lucide-react';
 import { INITIAL_HUB_STATE } from './data/coatzacoalcosSeed';
+import { backfillPersistedTerminalWithSeed } from './data/terminalStrategicEnrichment';
 import { normalizeChargeSection } from './utils/pdaEngine';
 import {
   formatShareExpirationDate,
   parseExclusiveShareLink,
   type ShareSectionKey,
 } from './utils/shareLink';
+import { DEFAULT_OPS_RATE_RULES } from './utils/rateSheetSync';
+import { getPortOperationalSupplement } from './data/portOperationsEnrichment';
+import { getPortAirportMapProfile } from './data/portAirportRoutes';
+import { exportExecutivePortDossierPdf } from './utils/pdfExporter';
+import { createSeededVesselCallRecords } from './utils/vesselCallRegistry';
+import {
+  createSeededClsDocuments,
+  createSeededDowJonesRecords,
+} from './data/technicalServicesEnrichment';
+import { getDefaultMarineServices } from './utils/i18n';
 import type {
   AuthorityAgency,
+  AuthorityFormatLink,
   AuthorityRequirement,
+  ClsDocumentItem,
+  DowJonesCompanyRecord,
+  DriveSyncedFile,
   HubState,
   Language,
+  OpsRateRule,
+  PdaCatalogConfig,
   PdaFormatPreset,
   PdaHistoryRecord,
+  PdaHistorySheetConfig,
+  PortCallSofRecord,
+  RateSheetSyncConfig,
   TariffItem,
   TariffSheetSyncConfig,
   Terminal,
+  VesselCallSheetSyncConfig,
   VesselStatus,
 } from './types/port';
 import { TopNav } from './components/TopNav';
@@ -33,6 +54,7 @@ import { VesselLineupSection } from './components/VesselLineupSection';
 import { TariffsAndPdaSection } from './components/TariffsAndPdaSection';
 import { AuthoritiesAndCrewSection } from './components/AuthoritiesAndCrewSection';
 import { DirectoryAndKnowledgeSection } from './components/DirectoryAndKnowledgeSection';
+import { PortIntelligenceSuiteSection } from './components/PortIntelligenceSuiteSection';
 import { DocumentCenterModal } from './components/DocumentCenterModal';
 import { PreArrivalPackageModal } from './components/PreArrivalPackageModal';
 import { ContentManagerModal, type ManagerTab } from './components/ContentManagerModal';
@@ -134,22 +156,7 @@ function mergeTerminals(saved?: Terminal[]): Terminal[] {
   const merged = saved.map((t) => {
     const seedMatch = seedById.get(t.id);
     if (!seedMatch) return t;
-    if (!t.commercialProfile && seedMatch.commercialProfile) {
-      return {
-        ...t,
-        commercialProfile: seedMatch.commercialProfile,
-        storageSummary: t.storageSummary ?? seedMatch.storageSummary,
-        concessionaires:
-          t.concessionaires && t.concessionaires.length >= (seedMatch.concessionaires?.length ?? 0)
-            ? t.concessionaires
-            : seedMatch.concessionaires,
-        berths:
-          t.berths && t.berths.length >= seedMatch.berths.length
-            ? t.berths
-            : seedMatch.berths,
-      };
-    }
-    return t;
+    return backfillPersistedTerminalWithSeed(t, seedMatch);
   });
 
   const existingIds = new Set(merged.map((t) => t.id));
@@ -158,10 +165,16 @@ function mergeTerminals(saved?: Terminal[]): Terminal[] {
 }
 
 function loadInitialState(): HubState {
-  if (typeof window === 'undefined') return INITIAL_HUB_STATE;
+  const defaultSeededState: HubState = {
+    ...INITIAL_HUB_STATE,
+    sofRecords: createSeededVesselCallRecords(),
+    dowJonesRecords: createSeededDowJonesRecords(),
+    clsDocuments: createSeededClsDocuments(),
+  };
+  if (typeof window === 'undefined') return defaultSeededState;
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return INITIAL_HUB_STATE;
+    if (!raw) return defaultSeededState;
     const parsed = JSON.parse(raw) as Partial<HubState>;
     if (
       parsed &&
@@ -201,10 +214,14 @@ function loadInitialState(): HubState {
         tariffs: migrateTariffs(parsed.tariffs),
         terminals: mergeTerminals(parsed.terminals),
         pdaFormats: migratePdaFormats(parsed.pdaFormats),
+        pdaCatalogConfig:
+          parsed.pdaCatalogConfig ?? INITIAL_HUB_STATE.pdaCatalogConfig,
         pdaOfficeProfile:
           parsed.pdaOfficeProfile ?? INITIAL_HUB_STATE.pdaOfficeProfile,
         pdaDriveFolderUrl:
           parsed.pdaDriveFolderUrl || INITIAL_HUB_STATE.pdaDriveFolderUrl,
+        pdaHistorySheetSync:
+          parsed.pdaHistorySheetSync ?? INITIAL_HUB_STATE.pdaHistorySheetSync,
         pdaHistory: Array.isArray(parsed.pdaHistory)
           ? parsed.pdaHistory
           : INITIAL_HUB_STATE.pdaHistory ?? [],
@@ -213,16 +230,44 @@ function loadInitialState(): HubState {
           parsed.authoritiesDriveFolderUrl ?? INITIAL_HUB_STATE.authoritiesDriveFolderUrl,
         servicesDriveFolderUrl:
           parsed.servicesDriveFolderUrl ?? INITIAL_HUB_STATE.servicesDriveFolderUrl,
+        servicesDriveFiles: Array.isArray(parsed.servicesDriveFiles)
+          ? parsed.servicesDriveFiles
+          : [],
+        dowJonesRecords:
+          Array.isArray(parsed.dowJonesRecords) && parsed.dowJonesRecords.length > 0
+            ? parsed.dowJonesRecords
+            : createSeededDowJonesRecords(),
+        dowJonesDriveFolderUrl: parsed.dowJonesDriveFolderUrl ?? '',
+        dowJonesDriveFiles: Array.isArray(parsed.dowJonesDriveFiles)
+          ? parsed.dowJonesDriveFiles
+          : [],
+        clsDriveFolderUrl: parsed.clsDriveFolderUrl ?? '',
+        clsDocuments:
+          Array.isArray(parsed.clsDocuments) && parsed.clsDocuments.length > 0
+            ? parsed.clsDocuments
+            : createSeededClsDocuments(),
+        clsDriveFiles: Array.isArray(parsed.clsDriveFiles) ? parsed.clsDriveFiles : [],
         crewChangeProcedure: cleanedCrew,
         sparePartsProcedure:
           parsed.sparePartsProcedure ?? INITIAL_HUB_STATE.sparePartsProcedure,
         tariffSheetSync: parsed.tariffSheetSync ?? INITIAL_HUB_STATE.tariffSheetSync,
+        opsRateRules:
+          Array.isArray(parsed.opsRateRules) && parsed.opsRateRules.length > 0
+            ? parsed.opsRateRules
+            : INITIAL_HUB_STATE.opsRateRules ?? DEFAULT_OPS_RATE_RULES,
+        rateSheetSync: parsed.rateSheetSync ?? INITIAL_HUB_STATE.rateSheetSync,
+        sofRecords:
+          Array.isArray(parsed.sofRecords) && parsed.sofRecords.length > 0
+            ? parsed.sofRecords
+            : createSeededVesselCallRecords(),
+        vesselCallSheetSync: parsed.vesselCallSheetSync,
+        berthStandardStore: parsed.berthStandardStore,
       } as HubState;
     }
   } catch {
     // ignore malformed storage
   }
-  return INITIAL_HUB_STATE;
+  return defaultSeededState;
 }
 
 function getInitialPortId(state: HubState): string {
@@ -430,6 +475,13 @@ export default function App() {
     }));
   };
 
+  const handleDeleteTariffConcept = (tariffId: string) => {
+    setHubState((prev) => ({
+      ...prev,
+      tariffs: prev.tariffs.filter((t) => t.id !== tariffId),
+    }));
+  };
+
   const handleSavePdaFormat = (fmt: PdaFormatPreset) => {
     setHubState((prev) => {
       const existing = prev.pdaFormats ?? [];
@@ -457,6 +509,33 @@ export default function App() {
     });
   };
 
+  const handleMergePdaHistoryRecords = (
+    incoming: PdaHistoryRecord[],
+    config?: PdaHistorySheetConfig
+  ) => {
+    setHubState((prev) => {
+      const map = new Map<string, PdaHistoryRecord>();
+      (prev.pdaHistory ?? []).forEach((rec) => map.set(rec.id, rec));
+      incoming.forEach((rec) => {
+        const existing = map.get(rec.id);
+        if (!existing) {
+          map.set(rec.id, rec);
+        } else {
+          const incomingTime = rec.updatedAt || rec.createdAt || '';
+          const existingTime = existing.updatedAt || existing.createdAt || '';
+          map.set(rec.id, incomingTime >= existingTime ? { ...existing, ...rec } : existing);
+        }
+      });
+      return {
+        ...prev,
+        pdaHistory: Array.from(map.values()).sort((a, b) =>
+          (b.updatedAt || b.createdAt).localeCompare(a.updatedAt || a.createdAt)
+        ),
+        pdaHistorySheetSync: config ?? prev.pdaHistorySheetSync,
+      };
+    });
+  };
+
   const handleDeletePdaHistoryRecord = (id: string) => {
     setHubState((prev) => ({
       ...prev,
@@ -464,8 +543,217 @@ export default function App() {
     }));
   };
 
+  const handleUpdatePdaCatalogConfig = (catalog: PdaCatalogConfig) => {
+    setHubState((prev) => ({
+      ...prev,
+      pdaCatalogConfig: catalog,
+    }));
+  };
+
+  const handleUpdatePdaDriveFolderUrl = (url: string) => {
+    setHubState((prev) => ({
+      ...prev,
+      pdaDriveFolderUrl: url,
+    }));
+  };
+
+  const handleUpdatePdaHistorySheetSync = (config: PdaHistorySheetConfig) => {
+    setHubState((prev) => ({
+      ...prev,
+      pdaHistorySheetSync: config,
+    }));
+  };
+
+  const handleSyncOpsRatesFromSheet = (payload: {
+    rules: OpsRateRule[];
+    replacePortRules: boolean;
+    config: RateSheetSyncConfig;
+  }) => {
+    setHubState((prev) => {
+      const current = prev.opsRateRules ?? DEFAULT_OPS_RATE_RULES;
+      const base = payload.replacePortRules
+        ? current.filter((r) => r.portId !== activePort.id && r.portId !== 'ALL')
+        : current;
+      return {
+        ...prev,
+        opsRateRules: [...payload.rules, ...base],
+        rateSheetSync: payload.config,
+      };
+    });
+  };
+
+  const handleAddOpsRateRule = (rule: OpsRateRule) => {
+    setHubState((prev) => ({
+      ...prev,
+      opsRateRules: [rule, ...(prev.opsRateRules ?? DEFAULT_OPS_RATE_RULES)],
+    }));
+  };
+
+  const handleDeleteOpsRateRule = (ruleId: string) => {
+    setHubState((prev) => ({
+      ...prev,
+      opsRateRules: (prev.opsRateRules ?? DEFAULT_OPS_RATE_RULES).filter(
+        (r) => r.id !== ruleId
+      ),
+    }));
+  };
+
+  const handleSaveSofRecord = (record: PortCallSofRecord) => {
+    setHubState((prev) => {
+      const list = prev.sofRecords ?? [];
+      const exists = list.some((r) => r.id === record.id);
+      return {
+        ...prev,
+        sofRecords: exists
+          ? list.map((r) => (r.id === record.id ? record : r))
+          : [record, ...list],
+      };
+    });
+  };
+
+  const handleDeleteSofRecord = (recordId: string) => {
+    setHubState((prev) => ({
+      ...prev,
+      sofRecords: (prev.sofRecords ?? []).filter((r) => r.id !== recordId),
+    }));
+  };
+
+  const handleMergeSofRecords = (incoming: PortCallSofRecord[]) => {
+    setHubState((prev) => {
+      const map = new Map<string, PortCallSofRecord>();
+      (prev.sofRecords ?? []).forEach((r) => map.set(r.id, r));
+      incoming.forEach((r) => map.set(r.id, r));
+      return {
+        ...prev,
+        sofRecords: Array.from(map.values()),
+      };
+    });
+  };
+
+  const handleUpdateVesselCallSheetSync = (config: VesselCallSheetSyncConfig) => {
+    setHubState((prev) => ({
+      ...prev,
+      vesselCallSheetSync: config,
+    }));
+  };
+
+  const handleExportActivePortDossier = () => {
+    exportExecutivePortDossierPdf({
+      port: activePort,
+      areas: hubState.areas,
+      terminals: sharedTerminals,
+      supplement: getPortOperationalSupplement(activePort.id),
+      airportMap: getPortAirportMapProfile(activePort.id),
+      lineup: hubState.lineup ?? [],
+      directory: hubState.directory,
+      weather: activeWeather,
+      lang,
+    });
+  };
+
+  const handleUpdateServicesDriveFolderUrl = (url: string) => {
+    setHubState((prev) => ({ ...prev, servicesDriveFolderUrl: url }));
+  };
+
+  const handleUpdateServicesDriveFiles = (files: DriveSyncedFile[]) => {
+    setHubState((prev) => ({ ...prev, servicesDriveFiles: files }));
+  };
+
+  const handleAddServiceDocument = (serviceId: string, doc: AuthorityFormatLink) => {
+    setHubState((prev) => ({
+      ...prev,
+      ports: prev.ports.map((p) => {
+        if (p.id !== activePort.id) return p;
+        const currentServices = getDefaultMarineServices(p);
+        return {
+          ...p,
+          marineServices: currentServices.map((srv) =>
+            srv.id === serviceId
+              ? { ...srv, documentLinks: [...(srv.documentLinks ?? []), doc] }
+              : srv
+          ),
+        };
+      }),
+    }));
+  };
+
+  const handleRemoveServiceDocument = (serviceId: string, docId: string) => {
+    setHubState((prev) => ({
+      ...prev,
+      ports: prev.ports.map((p) => {
+        if (p.id !== activePort.id) return p;
+        const currentServices = getDefaultMarineServices(p);
+        return {
+          ...p,
+          marineServices: currentServices.map((srv) =>
+            srv.id === serviceId
+              ? {
+                  ...srv,
+                  documentLinks: (srv.documentLinks ?? []).filter((d) => d.id !== docId),
+                }
+              : srv
+          ),
+        };
+      }),
+    }));
+  };
+
+  const handleSaveDowJonesRecord = (record: DowJonesCompanyRecord) => {
+    setHubState((prev) => {
+      const existing = prev.dowJonesRecords ?? createSeededDowJonesRecords();
+      const idx = existing.findIndex((r) => r.id === record.id);
+      const next =
+        idx >= 0
+          ? existing.map((r, i) => (i === idx ? record : r))
+          : [record, ...existing];
+      return { ...prev, dowJonesRecords: next };
+    });
+  };
+
+  const handleDeleteDowJonesRecord = (id: string) => {
+    setHubState((prev) => ({
+      ...prev,
+      dowJonesRecords: (prev.dowJonesRecords ?? []).filter((r) => r.id !== id),
+    }));
+  };
+
+  const handleUpdateDowJonesDriveFolderUrl = (url: string) => {
+    setHubState((prev) => ({ ...prev, dowJonesDriveFolderUrl: url }));
+  };
+
+  const handleUpdateDowJonesDriveFiles = (files: DriveSyncedFile[]) => {
+    setHubState((prev) => ({ ...prev, dowJonesDriveFiles: files }));
+  };
+
+  const handleAddClsDocument = (doc: ClsDocumentItem) => {
+    setHubState((prev) => ({
+      ...prev,
+      clsDocuments: [doc, ...(prev.clsDocuments ?? [])],
+    }));
+  };
+
+  const handleDeleteClsDocument = (id: string) => {
+    setHubState((prev) => ({
+      ...prev,
+      clsDocuments: (prev.clsDocuments ?? []).filter((d) => d.id !== id),
+    }));
+  };
+
+  const handleUpdateClsDriveFolderUrl = (url: string) => {
+    setHubState((prev) => ({ ...prev, clsDriveFolderUrl: url }));
+  };
+
+  const handleUpdateClsDriveFiles = (files: DriveSyncedFile[]) => {
+    setHubState((prev) => ({ ...prev, clsDriveFiles: files }));
+  };
+
   const handleResetSeed = () => {
-    setHubState(INITIAL_HUB_STATE);
+    setHubState({
+      ...INITIAL_HUB_STATE,
+      sofRecords: createSeededVesselCallRecords(),
+      dowJonesRecords: createSeededDowJonesRecords(),
+      clsDocuments: createSeededClsDocuments(),
+    });
     try {
       window.localStorage.removeItem(STORAGE_KEY);
     } catch {
@@ -584,6 +872,9 @@ export default function App() {
           allowedSections={sharedSectionsArg}
           onSelectPort={handleSelectPort}
           onOpenPreArrivalGenerator={() => setPreArrivalModalOpen(true)}
+          onExportExecutiveDossier={
+            exclusiveShare.isExclusive ? undefined : handleExportActivePortDossier
+          }
         />
 
         {exclusiveShare.isExclusive && exclusiveShare.allowedSections.length === 0 && (
@@ -691,8 +982,13 @@ export default function App() {
             port={activePort}
             lang={lang}
             servicesDriveFolderUrl={hubState.servicesDriveFolderUrl}
+            servicesDriveFiles={hubState.servicesDriveFiles ?? []}
             disableDownloads={exclusiveShare.isExclusive}
             onOpenServicesManager={() => openManager('services')}
+            onUpdateServicesDriveFolderUrl={handleUpdateServicesDriveFolderUrl}
+            onUpdateServicesDriveFiles={handleUpdateServicesDriveFiles}
+            onAddServiceDocument={handleAddServiceDocument}
+            onRemoveServiceDocument={handleRemoveServiceDocument}
           />
         )}
 
@@ -714,20 +1010,34 @@ export default function App() {
             port={activePort}
             allPorts={hubState.ports}
             areas={hubState.areas}
+            terminals={hubState.terminals}
+            productDossiers={hubState.productDossiers ?? []}
             tariffs={hubState.tariffs}
+            opsRateRules={hubState.opsRateRules ?? DEFAULT_OPS_RATE_RULES}
+            rateSheetSync={hubState.rateSheetSync}
             pdaFormats={hubState.pdaFormats}
+            pdaCatalogConfig={hubState.pdaCatalogConfig}
             pdaOfficeProfile={hubState.pdaOfficeProfile}
             pdaDriveFolderUrl={hubState.pdaDriveFolderUrl}
+            pdaHistorySheetSync={hubState.pdaHistorySheetSync}
             pdaHistory={hubState.pdaHistory ?? []}
             tariffSheetSync={hubState.tariffSheetSync}
             lang={lang}
             disableDownloads={exclusiveShare.isExclusive}
             onSyncTariffsFromSheet={handleSyncTariffsFromSheet}
+            onSyncOpsRatesFromSheet={handleSyncOpsRatesFromSheet}
+            onAddOpsRateRule={handleAddOpsRateRule}
+            onDeleteOpsRateRule={handleDeleteOpsRateRule}
             onAddTariffConcept={handleAddTariffConcept}
             onUpdateTariffConcept={handleUpdateTariffConcept}
+            onDeleteTariffConcept={handleDeleteTariffConcept}
             onSavePdaFormat={handleSavePdaFormat}
             onSavePdaHistoryRecord={handleSavePdaHistoryRecord}
+            onMergePdaHistoryRecords={handleMergePdaHistoryRecords}
             onDeletePdaHistoryRecord={handleDeletePdaHistoryRecord}
+            onUpdatePdaCatalogConfig={handleUpdatePdaCatalogConfig}
+            onUpdatePdaDriveFolderUrl={handleUpdatePdaDriveFolderUrl}
+            onUpdatePdaHistorySheetSync={handleUpdatePdaHistorySheetSync}
             onSelectPort={handleSelectPort}
             onOpenContentManager={() => openManager('tariffs')}
           />
@@ -756,11 +1066,46 @@ export default function App() {
             port={activePort}
             orgChart={hubState.orgChart ?? []}
             directory={hubState.directory}
+            dowJonesRecords={hubState.dowJonesRecords ?? createSeededDowJonesRecords()}
+            dowJonesDriveFolderUrl={hubState.dowJonesDriveFolderUrl ?? ''}
+            dowJonesDriveFiles={hubState.dowJonesDriveFiles ?? []}
+            clsDocuments={hubState.clsDocuments ?? createSeededClsDocuments()}
+            clsDriveFolderUrl={hubState.clsDriveFolderUrl ?? ''}
+            clsDriveFiles={hubState.clsDriveFiles ?? []}
             procedures={hubState.procedures}
             opticGlossary={hubState.opticGlossary}
             appsScripts={hubState.appsScripts}
             lang={lang}
+            disableDownloads={exclusiveShare.isExclusive}
+            onSaveDowJonesRecord={handleSaveDowJonesRecord}
+            onDeleteDowJonesRecord={handleDeleteDowJonesRecord}
+            onUpdateDowJonesDriveFolderUrl={handleUpdateDowJonesDriveFolderUrl}
+            onUpdateDowJonesDriveFiles={handleUpdateDowJonesDriveFiles}
+            onAddClsDocument={handleAddClsDocument}
+            onDeleteClsDocument={handleDeleteClsDocument}
+            onUpdateClsDriveFolderUrl={handleUpdateClsDriveFolderUrl}
+            onUpdateClsDriveFiles={handleUpdateClsDriveFiles}
             onOpenContentManager={(requestedTab) => openManager(requestedTab ?? 'apps')}
+          />
+        )}
+
+        {/* 12. Suite Operativa Avanzada: Mapa Real al Aeropuerto, Daily Prospect + Checklist/SOF Sincronizados, Afluencia ISS y Comparador */}
+        {canShowSection('port_intelligence_suite') && (
+          <PortIntelligenceSuiteSection
+            port={activePort}
+            areas={hubState.areas}
+            terminals={sharedTerminals}
+            hubState={hubState}
+            weather={activeWeather}
+            sofRecords={hubState.sofRecords ?? []}
+            vesselCallSheetSync={hubState.vesselCallSheetSync}
+            lang={lang}
+            disableDownloads={exclusiveShare.isExclusive}
+            onSelectPort={handleSelectPort}
+            onSaveSofRecord={handleSaveSofRecord}
+            onDeleteSofRecord={handleDeleteSofRecord}
+            onMergeSofRecords={handleMergeSofRecords}
+            onUpdateVesselCallSheetSync={handleUpdateVesselCallSheetSync}
           />
         )}
       </main>

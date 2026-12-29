@@ -15,10 +15,14 @@ import {
   OPTIC_CATEGORY_LABELS,
   PHASE_LABELS,
 } from '../utils/i18n';
+import { DowJonesRegistryPanel } from './DowJonesRegistryPanel';
+import { ClsDocumentsPanel } from './ClsDocumentsPanel';
 import type {
   AppsScriptTool,
-  DirectoryCategory,
+  ClsDocumentItem,
   DirectoryEntry,
+  DowJonesCompanyRecord,
+  DriveSyncedFile,
   Language,
   OperationalProcedure,
   OpticConcept,
@@ -30,24 +34,61 @@ interface DirectoryAndKnowledgeSectionProps {
   port: PortProfile;
   orgChart: OrgChartNode[];
   directory: DirectoryEntry[];
+  dowJonesRecords: DowJonesCompanyRecord[];
+  dowJonesDriveFolderUrl?: string;
+  dowJonesDriveFiles?: DriveSyncedFile[];
+  clsDocuments: ClsDocumentItem[];
+  clsDriveFolderUrl?: string;
+  clsDriveFiles?: DriveSyncedFile[];
   procedures: OperationalProcedure[];
   opticGlossary: OpticConcept[];
   appsScripts: AppsScriptTool[];
   lang: Language;
+  disableDownloads?: boolean;
+  onSaveDowJonesRecord: (record: DowJonesCompanyRecord) => void;
+  onDeleteDowJonesRecord: (id: string) => void;
+  onUpdateDowJonesDriveFolderUrl: (url: string) => void;
+  onUpdateDowJonesDriveFiles: (files: DriveSyncedFile[]) => void;
+  onAddClsDocument: (doc: ClsDocumentItem) => void;
+  onDeleteClsDocument: (id: string) => void;
+  onUpdateClsDriveFolderUrl: (url: string) => void;
+  onUpdateClsDriveFiles: (files: DriveSyncedFile[]) => void;
   onOpenContentManager: (tab?: 'apps' | 'directory') => void;
 }
 
 type HubTab = 'directory' | 'procedures' | 'optic' | 'apps';
-type DirectoryViewFilter = 'ALL' | 'ORG' | DirectoryCategory | 'CLIENTES_DOW_JONES';
+type DirectoryViewFilter =
+  | 'ALL'
+  | 'ORG'
+  | 'ISS'
+  | 'Subagentes'
+  | 'Proveedores'
+  | 'CLS_HUB'
+  | 'CLIENTES_DOW_JONES';
 
 export function DirectoryAndKnowledgeSection({
   port,
   orgChart,
   directory,
+  dowJonesRecords,
+  dowJonesDriveFolderUrl = '',
+  dowJonesDriveFiles = [],
+  clsDocuments,
+  clsDriveFolderUrl = '',
+  clsDriveFiles = [],
   procedures,
   opticGlossary,
   appsScripts,
   lang,
+  disableDownloads = false,
+  onSaveDowJonesRecord,
+  onDeleteDowJonesRecord,
+  onUpdateDowJonesDriveFolderUrl,
+  onUpdateDowJonesDriveFiles,
+  onAddClsDocument,
+  onDeleteClsDocument,
+  onUpdateClsDriveFolderUrl,
+  onUpdateClsDriveFiles,
   onOpenContentManager,
 }: DirectoryAndKnowledgeSectionProps) {
   const [activeTab, setActiveTab] = useState<HubTab>('directory');
@@ -81,11 +122,12 @@ export function DirectoryAndKnowledgeSection({
     },
     {
       id: 'CLIENTES_DOW_JONES',
-      label: lang === 'es' ? 'Clientes / Dow Jones' : 'Clients / Dow Jones',
+      label:
+        lang === 'es' ? 'Clientes / Dow Jones' : 'Clients / Dow Jones',
     },
   ];
 
-  const categoryPriority: Record<DirectoryCategory, number> = {
+  const categoryPriority: Record<DirectoryEntry['category'], number> = {
     ISS: 1,
     Subagentes: 2,
     Proveedores: 3,
@@ -95,20 +137,16 @@ export function DirectoryAndKnowledgeSection({
   };
 
   const portDirectory = directory
+    .filter((d) => d.portId === port.id || d.portId === 'ALL')
     .filter((d) => {
-      const matchesPort =
-        d.portId === port.id ||
-        d.category === 'CLS_HUB' ||
-        d.category === 'Dow_Jones';
-      if (!matchesPort) return false;
-
+      if (dirFilter === 'ALL') return true;
       if (dirFilter === 'ORG') return false;
       if (dirFilter === 'CLIENTES_DOW_JONES') {
-        if (d.category !== 'Clientes' && d.category !== 'Dow_Jones') return false;
-      } else if (dirFilter !== 'ALL' && d.category !== dirFilter) {
-        return false;
+        return d.category === 'Clientes' || d.category === 'Dow_Jones';
       }
-
+      return d.category === dirFilter;
+    })
+    .filter((d) => {
       if (!search.trim()) return true;
       const q = search.toLowerCase();
       return (
@@ -116,6 +154,7 @@ export function DirectoryAndKnowledgeSection({
         d.contactName.toLowerCase().includes(q) ||
         d.role.toLowerCase().includes(q) ||
         (d.roleEn ?? '').toLowerCase().includes(q) ||
+        d.email.toLowerCase().includes(q) ||
         d.notes.toLowerCase().includes(q) ||
         (d.notesEn ?? '').toLowerCase().includes(q)
       );
@@ -294,7 +333,7 @@ export function DirectoryAndKnowledgeSection({
                 ))}
               </div>
 
-              <div className="relative w-full sm:w-72">
+              <div className="relative w-full sm:w-80">
                 <Search className="w-4 h-4 text-[#6e6e73] absolute left-3 top-1/2 -translate-y-1/2" />
                 <label htmlFor="dir-search" className="sr-only">
                   {lang === 'es' ? 'Buscar contacto' : 'Search contact'}
@@ -304,7 +343,11 @@ export function DirectoryAndKnowledgeSection({
                   type="text"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder={lang === 'es' ? 'Filtrar directorio...' : 'Filter directory...'}
+                  placeholder={
+                    lang === 'es'
+                      ? 'Buscar nombre, empresa o correo...'
+                      : 'Search contact, company or email...'
+                  }
                   className="w-full pl-9 pr-3 py-2 text-[13px] bg-[#f5f5f7] border border-[#d2d2d7] rounded-lg"
                 />
               </div>
@@ -464,7 +507,7 @@ export function DirectoryAndKnowledgeSection({
                     className="rounded-2xl bg-[#f5f5f7] border border-[#e5e5ea] p-6 flex flex-col justify-between"
                   >
                     <div>
-                      <div className="flex items-center justify-between gap-2 text-[12px]">
+                      <div className="flex items-center justify-between text-[12px]">
                         <span className="font-semibold text-[#0066cc]">
                           {DIR_CATEGORY_LABELS[entry.category]?.[lang] ?? entry.category}
                         </span>
@@ -491,6 +534,36 @@ export function DirectoryAndKnowledgeSection({
                   </div>
                 ))}
               </div>
+            )}
+
+            {/* CLS / HUB Google Drive Documents Repository */}
+            {(dirFilter === 'ALL' || dirFilter === 'CLS_HUB') && (
+              <ClsDocumentsPanel
+                documents={clsDocuments}
+                driveFolderUrl={clsDriveFolderUrl}
+                driveFiles={clsDriveFiles}
+                lang={lang}
+                disableDownloads={disableDownloads}
+                onAddDocument={onAddClsDocument}
+                onDeleteDocument={onDeleteClsDocument}
+                onSaveDriveFolderUrl={onUpdateClsDriveFolderUrl}
+                onUpdateDriveFiles={onUpdateClsDriveFiles}
+              />
+            )}
+
+            {/* Dow Jones Validated Companies Registry + Google Drive Certificates */}
+            {(dirFilter === 'ALL' || dirFilter === 'CLIENTES_DOW_JONES') && (
+              <DowJonesRegistryPanel
+                records={dowJonesRecords}
+                driveFolderUrl={dowJonesDriveFolderUrl}
+                driveFiles={dowJonesDriveFiles}
+                lang={lang}
+                disableDownloads={disableDownloads}
+                onSaveRecord={onSaveDowJonesRecord}
+                onDeleteRecord={onDeleteDowJonesRecord}
+                onSaveDriveFolderUrl={onUpdateDowJonesDriveFolderUrl}
+                onUpdateDriveFiles={onUpdateDowJonesDriveFiles}
+              />
             )}
           </div>
         )}
